@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import DashboardWelcome from '@/components/dashboard/DashboardWelcome.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { fetchJson } from '@/lib/csrf';
 import { dashboard } from '@/routes';
 import { type BreadcrumbItem } from '@/types';
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { CheckCircle2, RefreshCw } from 'lucide-vue-next';
-import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+
+const props = defineProps<{ hasOwnPdps: boolean; hasMenteePdps: boolean }>();
+const showWelcome = computed(() => !props.hasOwnPdps && !props.hasMenteePdps);
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
@@ -97,6 +101,7 @@ interface PdpOption {
     title: string;
 }
 const pdps = ref<PdpOption[]>([]);
+const pdpsLoading = ref(false);
 const selectedPdpId = ref<number | null>(null);
 
 interface PdpSummary {
@@ -148,6 +153,7 @@ async function loadProLevel() {
 }
 
 async function loadPdps() {
+    pdpsLoading.value = true;
     try {
         const [own, shared] = await Promise.all([
             fetchJson('/pdps.json'),
@@ -164,6 +170,8 @@ async function loadPdps() {
         }
     } catch {
         // ignore
+    } finally {
+        pdpsLoading.value = false;
     }
 }
 
@@ -207,7 +215,7 @@ function onProLevelUpdated() {
     loadProLevel();
 }
 
-onMounted(() => {
+function startDashboard() {
     window.addEventListener('pro-level:updated', onProLevelUpdated);
     loadOverview();
     loadPending();
@@ -215,6 +223,17 @@ onMounted(() => {
     loadPdps().then(() => {
         loadSummary();
     });
+}
+
+onMounted(() => {
+    // Back/forward restores this page from history, so the flags can be stale
+    if (showWelcome.value)
+        router.reload({ only: ['hasOwnPdps', 'hasMenteePdps'] });
+    else startDashboard();
+});
+
+watch(showWelcome, (welcome) => {
+    if (!welcome) startDashboard();
 });
 
 onUnmounted(() => {
@@ -229,391 +248,493 @@ onUnmounted(() => {
         <div
             class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-6"
         >
-            <div class="grid auto-rows-min gap-6 md:grid-cols-3">
-                <!-- Left-top: My PDPs snapshot -->
-                <div
-                    class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
-                >
-                    <div class="mb-4 flex items-center justify-between gap-2">
-                        <h3 class="text-base font-semibold">My PDPs snapshot</h3>
-                        <button
-                            class="text-muted-foreground hover:text-foreground"
-                            @click="loadOverview"
-                            title="Refresh"
-                        >
-                            <RefreshCw class="size-4" />
-                        </button>
-                    </div>
+            <DashboardWelcome v-if="showWelcome" />
+            <template v-else>
+                <div class="grid auto-rows-min gap-6 md:grid-cols-3">
+                    <!-- Left-top: My PDPs snapshot -->
                     <div
-                        v-if="overviewLoading"
-                        class="text-xs text-muted-foreground"
+                        class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
                     >
-                        Loading…
-                    </div>
-                    <div
-                        v-else-if="overviewError"
-                        class="text-xs text-destructive"
-                    >
-                        {{ overviewError }}
-                    </div>
-                    <div v-else>
                         <div
-                            v-if="(overview || []).length"
-                            class="max-h-64 divide-y overflow-auto"
+                            class="mb-4 flex items-center justify-between gap-2"
                         >
+                            <h3 class="text-base font-semibold">
+                                My PDPs snapshot
+                            </h3>
+                            <button
+                                class="text-muted-foreground hover:text-foreground"
+                                @click="loadOverview"
+                                title="Refresh"
+                            >
+                                <RefreshCw class="size-4" />
+                            </button>
+                        </div>
+                        <div
+                            v-if="overviewLoading"
+                            class="text-xs text-muted-foreground"
+                        >
+                            Loading…
+                        </div>
+                        <div
+                            v-else-if="overviewError"
+                            class="text-xs text-destructive"
+                        >
+                            {{ overviewError }}
+                        </div>
+                        <div v-else>
                             <div
-                                v-for="it in overview || []"
-                                :key="it.id"
-                                class="py-3"
+                                v-if="(overview || []).length"
+                                class="max-h-64 divide-y overflow-auto"
                             >
                                 <div
-                                    class="flex items-start justify-between gap-2"
+                                    v-for="it in overview || []"
+                                    :key="it.id"
+                                    class="py-3"
                                 >
-                                    <div class="min-w-0 flex-1">
-                                        <div
-                                            class="flex items-center gap-2"
-                                        >
-                                            <span class="truncate text-sm font-semibold">{{
-                                                it.title
-                                            }}</span>
-                                            <span
-                                                class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
-                                                :class="
-                                                    it.role === 'owner'
-                                                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                                                        : 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
-                                                "
-                                                >{{
-                                                    it.role === 'owner'
-                                                        ? 'Owner'
-                                                        : 'Mentor'
-                                                }}</span
-                                            >
-                                        </div>
-                                        <div
-                                            class="mt-0.5 text-[11px] text-muted-foreground"
-                                        >
-                                            {{ it.status
-                                            }}<span v-if="it.eta">
-                                                · ETA: {{ it.eta }}</span
-                                            >
-                                        </div>
-                                    </div>
-                                    <div class="shrink-0 text-right">
-                                        <div
-                                            class="text-xs font-medium whitespace-nowrap tabular-nums"
-                                        >
-                                            {{
-                                                Math.min(
-                                                    it.closed,
-                                                    it.totalCriteria,
-                                                )
-                                            }}
-                                            / {{ it.totalCriteria }}
-                                        </div>
-                                    </div>
-                                </div>
-                                <div
-                                    class="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted"
-                                >
-                                    <div
-                                        class="h-full rounded-full bg-primary transition-all"
-                                        :style="{
-                                            width:
-                                                (it.totalCriteria
-                                                    ? Math.min(
-                                                          100,
-                                                          Math.round(
-                                                              (100 *
-                                                                  it.closed) /
-                                                                  it.totalCriteria,
-                                                          ),
-                                                      )
-                                                    : 0) + '%',
-                                        }"
-                                    ></div>
-                                </div>
-                                <div class="mt-2 flex items-center gap-3">
-                                    <a
-                                        :href="`/pdps?tab=manage&pdp=${it.id}`"
-                                        class="text-xs text-primary underline-offset-2 hover:underline"
-                                        >Open</a
-                                    >
-                                    <a
-                                        :href="`/pdps?tab=annex&pdp=${it.id}`"
-                                        class="text-xs text-primary underline-offset-2 hover:underline"
-                                        >Annex</a
-                                    >
-                                </div>
-                            </div>
-                        </div>
-                        <div v-else class="text-xs text-muted-foreground">
-                            No available PDPs.
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Middle-top: Professional level -->
-                <div
-                    class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
-                >
-                    <div class="mb-4 flex items-center justify-between gap-2">
-                        <h3 class="text-base font-semibold">
-                            Professional level
-                        </h3>
-                        <button
-                            class="text-muted-foreground hover:text-foreground"
-                            @click="loadProLevel"
-                            title="Refresh"
-                        >
-                            <RefreshCw class="size-4" />
-                        </button>
-                    </div>
-                    <div
-                        v-if="proLevelLoading"
-                        class="text-xs text-muted-foreground"
-                    >
-                        Loading…
-                    </div>
-                    <div
-                        v-else-if="proLevelError"
-                        class="text-xs text-destructive"
-                    >
-                        {{ proLevelError }}
-                    </div>
-                    <div v-else-if="proLevel" class="space-y-3">
-                        <div class="flex items-end justify-between gap-2">
-                            <div>
-                                <span
-                                    class="inline-flex items-center rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"
-                                    >{{ proLevel.title }}</span
-                                >
-                                <div class="mt-1 text-2xl font-bold leading-none">
-                                    {{ proLevel.closed_skills }}
-                                    <span class="text-sm font-normal text-muted-foreground">skills closed</span>
-                                </div>
-                            </div>
-                            <div class="text-sm font-medium text-muted-foreground">
-                                {{ proLevel.percent }}%
-                            </div>
-                        </div>
-                        <div
-                            class="h-3 w-full overflow-hidden rounded-full bg-muted"
-                        >
-                            <div
-                                class="h-full rounded-full bg-green-500 transition-all"
-                                :style="{
-                                    width:
-                                        (proLevel ? proLevel.percent : 0) + '%',
-                                }"
-                            ></div>
-                        </div>
-                        <div
-                            v-if="!proLevel.at_max && proLevel.remaining_to_next != null"
-                            class="text-sm font-medium text-muted-foreground"
-                        >
-                            {{ proLevel.remaining_to_next }} more to next level
-                        </div>
-                        <div v-else-if="proLevel.at_max" class="text-sm font-medium text-green-600 dark:text-green-400">
-                            Max level reached
-                        </div>
-                    </div>
-                    <div v-else class="text-xs text-muted-foreground">
-                        No level data.
-                    </div>
-                </div>
-
-                <!-- Right-top: Pending approvals list -->
-                <div
-                    class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
-                >
-                    <div class="mb-4 flex items-center justify-between gap-2">
-                        <h3 class="text-base font-semibold">Pending approvals</h3>
-                        <button
-                            class="text-muted-foreground hover:text-foreground"
-                            @click="loadPending"
-                            title="Refresh"
-                        >
-                            <RefreshCw class="size-4" />
-                        </button>
-                    </div>
-                    <div v-if="loading" class="text-xs text-muted-foreground">
-                        Loading…
-                    </div>
-                    <div v-else-if="error" class="text-xs text-destructive">
-                        {{ error }}
-                    </div>
-                    <div v-else>
-                        <div
-                            v-if="(pending || []).length"
-                            class="max-h-64 divide-y overflow-auto"
-                        >
-                            <div
-                                v-for="it in pending || []"
-                                :key="it.id"
-                                class="py-3"
-                            >
-                                <div class="border-l-2 border-l-amber-400 pl-3">
                                     <div
                                         class="flex items-start justify-between gap-2"
                                     >
                                         <div class="min-w-0 flex-1">
-                                            <div class="truncate text-sm font-semibold">
-                                                {{ it.pdp.title }}
+                                            <div
+                                                class="flex items-center gap-2"
+                                            >
+                                                <span
+                                                    class="truncate text-sm font-semibold"
+                                                    >{{ it.title }}</span
+                                                >
+                                                <span
+                                                    class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                                    :class="
+                                                        it.role === 'owner'
+                                                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                                                            : 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
+                                                    "
+                                                    >{{
+                                                        it.role === 'owner'
+                                                            ? 'Owner'
+                                                            : 'Mentor'
+                                                    }}</span
+                                                >
                                             </div>
                                             <div
-                                                class="truncate text-xs text-muted-foreground"
+                                                class="mt-0.5 text-[11px] text-muted-foreground"
                                             >
-                                                {{ it.skill.name }} · {{ it.criterion.text }}
+                                                {{ it.status
+                                                }}<span v-if="it.eta">
+                                                    · ETA: {{ it.eta }}</span
+                                                >
                                             </div>
                                         </div>
-                                        <div
-                                            class="text-[11px] shrink-0 whitespace-nowrap text-muted-foreground"
-                                        >
-                                            {{ formatKyivDateTime(it.created_at) }}
+                                        <div class="shrink-0 text-right">
+                                            <div
+                                                class="text-xs font-medium whitespace-nowrap tabular-nums"
+                                            >
+                                                {{
+                                                    Math.min(
+                                                        it.closed,
+                                                        it.totalCriteria,
+                                                    )
+                                                }}
+                                                / {{ it.totalCriteria }}
+                                            </div>
                                         </div>
                                     </div>
                                     <div
-                                        v-if="it.owner"
-                                        class="mt-0.5 truncate text-[11px] text-muted-foreground"
+                                        class="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted"
                                     >
-                                        Owner: {{ it.owner.name || it.owner.email }}
-                                    </div>
-                                    <div
-                                        v-if="it.note"
-                                        class="mt-1 line-clamp-2 text-xs text-muted-foreground"
-                                    >
-                                        {{ it.note }}
-                                    </div>
-                                    <div class="mt-2">
-                                        <a
-                                            :href="`/pdps?tab=manage&pdp=${it.pdp.id}&skill=${it.skill.id}&criterion=${it.criterion.index}`"
-                                            class="text-xs text-primary underline-offset-2 hover:underline"
-                                            >Open PDP</a
-                                        >
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div v-else class="flex flex-col items-center gap-2 py-6 text-muted-foreground">
-                            <CheckCircle2 class="size-8 opacity-40" />
-                            <span class="text-sm">All caught up!</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Bottom: PDP Progress — KPI tiles + per-skill breakdown -->
-            <div
-                class="relative flex-1 rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
-            >
-                <div class="mb-5 flex items-center justify-between gap-3">
-                    <h3 class="text-base font-semibold">PDP Progress</h3>
-                    <div class="flex items-center gap-2">
-                        <label class="text-xs text-muted-foreground">PDP:</label>
-                        <select
-                            v-model.number="selectedPdpId"
-                            class="rounded-md border bg-background px-3 py-1.5 text-sm"
-                        >
-                            <option v-if="!pdps.length" disabled value="">
-                                Loading…
-                            </option>
-                            <option v-for="p in pdps" :key="p.id" :value="p.id">
-                                {{ p.title }}
-                            </option>
-                        </select>
-                    </div>
-                </div>
-                <div
-                    v-if="summaryLoading"
-                    class="text-xs text-muted-foreground"
-                >
-                    Loading…
-                </div>
-                <div v-else-if="summaryError" class="text-xs text-destructive">
-                    {{ summaryError }}
-                </div>
-                <div v-else>
-                    <div v-if="summary" class="space-y-5">
-                        <!-- KPI tiles -->
-                        <div class="grid grid-cols-2 gap-4 md:grid-cols-3">
-                            <div class="rounded-xl border border-t-2 border-t-slate-400 p-4">
-                                <div class="text-[11px] text-muted-foreground">
-                                    Total criteria
-                                </div>
-                                <div class="mt-1 text-3xl font-bold tabular-nums">
-                                    {{ summary.totalCriteria }}
-                                </div>
-                            </div>
-                            <div class="rounded-xl border border-t-2 border-t-green-500 p-4">
-                                <div class="text-[11px] text-muted-foreground">
-                                    Closed
-                                </div>
-                                <div class="mt-1 text-3xl font-bold tabular-nums text-green-600 dark:text-green-400">
-                                    {{ summary.approvedCount }}
-                                </div>
-                            </div>
-                            <div class="rounded-xl border border-t-2 border-t-amber-500 p-4">
-                                <div class="text-[11px] text-muted-foreground">
-                                    Remaining
-                                </div>
-                                <div class="mt-1 text-3xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                                    {{ summary.pendingCount }}
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Skills breakdown -->
-                        <div>
-                            <div class="mb-3 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                                Per-skill status
-                            </div>
-                            <div
-                                v-if="(summary.skills || []).length"
-                                class="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
-                            >
-                                <div
-                                    v-for="s in summary.skills"
-                                    :key="s.id"
-                                    class="relative overflow-hidden rounded-lg border p-3 pl-4"
-                                >
-                                    <div
-                                        class="absolute top-0 left-0 h-full w-1"
-                                        :class="
-                                            s.approvedCount === 0
-                                                ? 'bg-red-400'
-                                                : s.pendingCount === 0
-                                                  ? 'bg-green-500'
-                                                  : 'bg-blue-400'
-                                        "
-                                    ></div>
-                                    <div class="truncate text-sm font-semibold">
-                                        {{ s.skill }}
-                                    </div>
-                                    <div class="mt-1 flex items-center justify-between text-xs text-muted-foreground">
-                                        <span>{{ s.approvedCount }} closed</span>
-                                        <span>{{ s.totalCriteria }} total</span>
-                                    </div>
-                                    <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                                         <div
-                                            class="h-full rounded-full bg-green-500 transition-all"
+                                            class="h-full rounded-full bg-primary transition-all"
                                             :style="{
-                                                width: (s.totalCriteria ? Math.round((100 * s.approvedCount) / s.totalCriteria) : 0) + '%',
+                                                width:
+                                                    (it.totalCriteria
+                                                        ? Math.min(
+                                                              100,
+                                                              Math.round(
+                                                                  (100 *
+                                                                      it.closed) /
+                                                                      it.totalCriteria,
+                                                              ),
+                                                          )
+                                                        : 0) + '%',
                                             }"
                                         ></div>
+                                    </div>
+                                    <div class="mt-2 flex items-center gap-3">
+                                        <a
+                                            :href="`/pdps?tab=manage&pdp=${it.id}`"
+                                            class="text-xs text-primary underline-offset-2 hover:underline"
+                                            >Open</a
+                                        >
+                                        <a
+                                            :href="`/pdps?tab=annex&pdp=${it.id}`"
+                                            class="text-xs text-primary underline-offset-2 hover:underline"
+                                            >Annex</a
+                                        >
                                     </div>
                                 </div>
                             </div>
                             <div v-else class="text-xs text-muted-foreground">
-                                No skills in the selected PDP.
+                                No available PDPs.
                             </div>
                         </div>
                     </div>
-                    <div v-else class="text-xs text-muted-foreground">
-                        No data.
+
+                    <!-- Middle-top: Professional level -->
+                    <div
+                        class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
+                    >
+                        <div
+                            class="mb-4 flex items-center justify-between gap-2"
+                        >
+                            <h3 class="text-base font-semibold">
+                                Professional level
+                            </h3>
+                            <button
+                                class="text-muted-foreground hover:text-foreground"
+                                @click="loadProLevel"
+                                title="Refresh"
+                            >
+                                <RefreshCw class="size-4" />
+                            </button>
+                        </div>
+                        <div
+                            v-if="proLevelLoading"
+                            class="text-xs text-muted-foreground"
+                        >
+                            Loading…
+                        </div>
+                        <div
+                            v-else-if="proLevelError"
+                            class="text-xs text-destructive"
+                        >
+                            {{ proLevelError }}
+                        </div>
+                        <div v-else-if="proLevel" class="space-y-3">
+                            <div class="flex items-end justify-between gap-2">
+                                <div>
+                                    <span
+                                        class="inline-flex items-center rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"
+                                        >{{ proLevel.title }}</span
+                                    >
+                                    <div
+                                        class="mt-1 text-2xl leading-none font-bold"
+                                    >
+                                        {{ proLevel.closed_skills }}
+                                        <span
+                                            class="text-sm font-normal text-muted-foreground"
+                                            >skills closed</span
+                                        >
+                                    </div>
+                                </div>
+                                <div
+                                    class="text-sm font-medium text-muted-foreground"
+                                >
+                                    {{ proLevel.percent }}%
+                                </div>
+                            </div>
+                            <div
+                                class="h-3 w-full overflow-hidden rounded-full bg-muted"
+                            >
+                                <div
+                                    class="h-full rounded-full bg-green-500 transition-all"
+                                    :style="{
+                                        width:
+                                            (proLevel ? proLevel.percent : 0) +
+                                            '%',
+                                    }"
+                                ></div>
+                            </div>
+                            <div
+                                v-if="
+                                    !proLevel.at_max &&
+                                    proLevel.remaining_to_next != null
+                                "
+                                class="text-sm font-medium text-muted-foreground"
+                            >
+                                {{ proLevel.remaining_to_next }} more to next
+                                level
+                            </div>
+                            <div
+                                v-else-if="proLevel.at_max"
+                                class="text-sm font-medium text-green-600 dark:text-green-400"
+                            >
+                                Max level reached
+                            </div>
+                        </div>
+                        <div v-else class="text-xs text-muted-foreground">
+                            No level data.
+                        </div>
+                    </div>
+
+                    <!-- Right-top: Pending approvals list -->
+                    <div
+                        class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
+                    >
+                        <div
+                            class="mb-4 flex items-center justify-between gap-2"
+                        >
+                            <h3 class="text-base font-semibold">
+                                Pending approvals
+                            </h3>
+                            <button
+                                class="text-muted-foreground hover:text-foreground"
+                                @click="loadPending"
+                                title="Refresh"
+                            >
+                                <RefreshCw class="size-4" />
+                            </button>
+                        </div>
+                        <div
+                            v-if="loading"
+                            class="text-xs text-muted-foreground"
+                        >
+                            Loading…
+                        </div>
+                        <div v-else-if="error" class="text-xs text-destructive">
+                            {{ error }}
+                        </div>
+                        <div v-else>
+                            <div
+                                v-if="(pending || []).length"
+                                class="max-h-64 divide-y overflow-auto"
+                            >
+                                <div
+                                    v-for="it in pending || []"
+                                    :key="it.id"
+                                    class="py-3"
+                                >
+                                    <div
+                                        class="border-l-2 border-l-amber-400 pl-3"
+                                    >
+                                        <div
+                                            class="flex items-start justify-between gap-2"
+                                        >
+                                            <div class="min-w-0 flex-1">
+                                                <div
+                                                    class="truncate text-sm font-semibold"
+                                                >
+                                                    {{ it.pdp.title }}
+                                                </div>
+                                                <div
+                                                    class="truncate text-xs text-muted-foreground"
+                                                >
+                                                    {{ it.skill.name }} ·
+                                                    {{ it.criterion.text }}
+                                                </div>
+                                            </div>
+                                            <div
+                                                class="shrink-0 text-[11px] whitespace-nowrap text-muted-foreground"
+                                            >
+                                                {{
+                                                    formatKyivDateTime(
+                                                        it.created_at,
+                                                    )
+                                                }}
+                                            </div>
+                                        </div>
+                                        <div
+                                            v-if="it.owner"
+                                            class="mt-0.5 truncate text-[11px] text-muted-foreground"
+                                        >
+                                            Owner:
+                                            {{
+                                                it.owner.name || it.owner.email
+                                            }}
+                                        </div>
+                                        <div
+                                            v-if="it.note"
+                                            class="mt-1 line-clamp-2 text-xs text-muted-foreground"
+                                        >
+                                            {{ it.note }}
+                                        </div>
+                                        <div class="mt-2">
+                                            <a
+                                                :href="`/pdps?tab=manage&pdp=${it.pdp.id}&skill=${it.skill.id}&criterion=${it.criterion.index}`"
+                                                class="text-xs text-primary underline-offset-2 hover:underline"
+                                                >Open PDP</a
+                                            >
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div
+                                v-else
+                                class="flex flex-col items-center gap-2 py-6 text-muted-foreground"
+                            >
+                                <CheckCircle2 class="size-8 opacity-40" />
+                                <span class="text-sm">All caught up!</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
-            </div>
+
+                <!-- Bottom: PDP Progress — KPI tiles + per-skill breakdown -->
+                <div
+                    class="relative flex-1 rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
+                >
+                    <div class="mb-5 flex items-center justify-between gap-3">
+                        <h3 class="text-base font-semibold">PDP Progress</h3>
+                        <div class="flex items-center gap-2">
+                            <label class="text-xs text-muted-foreground"
+                                >PDP:</label
+                            >
+                            <select
+                                v-model.number="selectedPdpId"
+                                class="rounded-md border bg-background px-3 py-1.5 text-sm"
+                            >
+                                <option v-if="!pdps.length" disabled value="">
+                                    {{ pdpsLoading ? 'Loading…' : 'No PDPs' }}
+                                </option>
+                                <option
+                                    v-for="p in pdps"
+                                    :key="p.id"
+                                    :value="p.id"
+                                >
+                                    {{ p.title }}
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+                    <div
+                        v-if="summaryLoading"
+                        class="text-xs text-muted-foreground"
+                    >
+                        Loading…
+                    </div>
+                    <div
+                        v-else-if="summaryError"
+                        class="text-xs text-destructive"
+                    >
+                        {{ summaryError }}
+                    </div>
+                    <div v-else>
+                        <div v-if="summary" class="space-y-5">
+                            <!-- KPI tiles -->
+                            <div class="grid grid-cols-2 gap-4 md:grid-cols-3">
+                                <div
+                                    class="rounded-xl border border-t-2 border-t-slate-400 p-4"
+                                >
+                                    <div
+                                        class="text-[11px] text-muted-foreground"
+                                    >
+                                        Total criteria
+                                    </div>
+                                    <div
+                                        class="mt-1 text-3xl font-bold tabular-nums"
+                                    >
+                                        {{ summary.totalCriteria }}
+                                    </div>
+                                </div>
+                                <div
+                                    class="rounded-xl border border-t-2 border-t-green-500 p-4"
+                                >
+                                    <div
+                                        class="text-[11px] text-muted-foreground"
+                                    >
+                                        Closed
+                                    </div>
+                                    <div
+                                        class="mt-1 text-3xl font-bold text-green-600 tabular-nums dark:text-green-400"
+                                    >
+                                        {{ summary.approvedCount }}
+                                    </div>
+                                </div>
+                                <div
+                                    class="rounded-xl border border-t-2 border-t-amber-500 p-4"
+                                >
+                                    <div
+                                        class="text-[11px] text-muted-foreground"
+                                    >
+                                        Remaining
+                                    </div>
+                                    <div
+                                        class="mt-1 text-3xl font-bold text-amber-600 tabular-nums dark:text-amber-400"
+                                    >
+                                        {{ summary.pendingCount }}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Skills breakdown -->
+                            <div>
+                                <div
+                                    class="mb-3 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+                                >
+                                    Per-skill status
+                                </div>
+                                <div
+                                    v-if="(summary.skills || []).length"
+                                    class="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+                                >
+                                    <div
+                                        v-for="s in summary.skills"
+                                        :key="s.id"
+                                        class="relative overflow-hidden rounded-lg border p-3 pl-4"
+                                    >
+                                        <div
+                                            class="absolute top-0 left-0 h-full w-1"
+                                            :class="
+                                                s.approvedCount === 0
+                                                    ? 'bg-red-400'
+                                                    : s.pendingCount === 0
+                                                      ? 'bg-green-500'
+                                                      : 'bg-blue-400'
+                                            "
+                                        ></div>
+                                        <div
+                                            class="truncate text-sm font-semibold"
+                                        >
+                                            {{ s.skill }}
+                                        </div>
+                                        <div
+                                            class="mt-1 flex items-center justify-between text-xs text-muted-foreground"
+                                        >
+                                            <span
+                                                >{{
+                                                    s.approvedCount
+                                                }}
+                                                closed</span
+                                            >
+                                            <span
+                                                >{{
+                                                    s.totalCriteria
+                                                }}
+                                                total</span
+                                            >
+                                        </div>
+                                        <div
+                                            class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                                        >
+                                            <div
+                                                class="h-full rounded-full bg-green-500 transition-all"
+                                                :style="{
+                                                    width:
+                                                        (s.totalCriteria
+                                                            ? Math.round(
+                                                                  (100 *
+                                                                      s.approvedCount) /
+                                                                      s.totalCriteria,
+                                                              )
+                                                            : 0) + '%',
+                                                }"
+                                            ></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div
+                                    v-else
+                                    class="text-xs text-muted-foreground"
+                                >
+                                    No skills in the selected PDP.
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else class="text-xs text-muted-foreground">
+                            No data.
+                        </div>
+                    </div>
+                </div>
+            </template>
         </div>
     </AppLayout>
 </template>

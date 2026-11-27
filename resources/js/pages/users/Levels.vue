@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { fetchJson } from '@/lib/csrf';
+import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
@@ -44,17 +44,6 @@ const levelTitles = computed<Record<string, string>>(() => {
     return map;
 });
 
-function errorMessage(e: unknown, fallback: string): string {
-    try {
-        const parsed = JSON.parse((e as Error)?.message ?? '');
-        if (typeof parsed?.message === 'string' && parsed.message)
-            return parsed.message;
-    } catch {
-        // Not JSON; use the fallback.
-    }
-    return fallback;
-}
-
 function levelLabel(key: string | null): string {
     if (!key) return '—';
     return levelTitles.value[key] || key;
@@ -92,7 +81,7 @@ async function load() {
         if (seq !== loadSeq) return;
         rows.value = [];
         total.value = 0;
-        notifyError(errorMessage(e, 'Could not load users'));
+        notifyError(jsonErrorMessage(e, 'Could not load users'));
     } finally {
         if (seq === loadSeq) loading.value = false;
     }
@@ -144,7 +133,7 @@ async function setStartLevel(row: Row, e: Event) {
         const current = rows.value.find((r) => r.user_id === userId);
         const el = select.isConnected ? select : null;
         if (el) el.value = current?.pro_level_key ?? '';
-        notifyError(errorMessage(err, 'Could not update the level'));
+        notifyError(jsonErrorMessage(err, 'Could not update the level'));
     } finally {
         const next = new Set(changingLevelFor.value);
         next.delete(userId);

@@ -15,7 +15,7 @@ import { parseCriteriaItems } from '@/utils/criteria';
 import { formatKyivDateTime } from '@/utils/date';
 import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 
 // Types
@@ -981,8 +981,10 @@ onMounted(async () => {
     let deepPdp: number | null = null;
     let deepSkill: number | null = null;
     let deepCriterion: number | null = null;
+    let wantCreate = false;
     try {
         const params = new URLSearchParams(location.search);
+        wantCreate = params.get('create') === '1';
         const tab = params.get('tab')?.toLowerCase();
         if (tab === 'annex') activeTab.value = 'Annex';
         const p = parseInt(params.get('pdp') || '', 10);
@@ -997,6 +999,19 @@ onMounted(async () => {
         }
     } catch {}
     await Promise.all([loadPdps(), loadSharedPdps(), loadTemplateOptions()]);
+    if (wantCreate) {
+        try {
+            const url = new URL(location.href);
+            url.searchParams.delete('create');
+            // Through Inertia, so page.url (sidebar highlight) follows the address bar
+            router.replace({
+                url: url.pathname + url.search + url.hash,
+                preserveState: true,
+                preserveScroll: true,
+            });
+        } catch {}
+        openCreatePdp();
+    }
     // Ensure unseen badges are available on initial page open (without deep links)
     if (!deepPdp) {
         await refreshUnseen();

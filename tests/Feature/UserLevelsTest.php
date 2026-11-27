@@ -12,7 +12,7 @@ class UserLevelsTest extends TestCase
 
     private function moderator(): User
     {
-        return User::factory()->create(['name' => 'Moderator', 'is_moderator' => true]);
+        return User::factory()->create(['name' => 'Moderator', 'email' => 'moderator@example.test', 'is_moderator' => true]);
     }
 
     public function test_moderator_can_list_users_with_levels(): void
