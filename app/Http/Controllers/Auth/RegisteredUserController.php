@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Auth;
 use App\Actions\Auth\RegisterUser;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\RegisterRequest;
-use App\Support\AuthFeatures;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -17,13 +16,8 @@ class RegisteredUserController extends Controller
     /**
      * Show the registration page.
      */
-    public function create(): Response|RedirectResponse
+    public function create(): Response
     {
-        // Google-only: new accounts are created on the first Google sign-in
-        if (! AuthFeatures::passwordLogin()) {
-            return to_route('login');
-        }
-
         return Inertia::render('auth/Register');
     }
 

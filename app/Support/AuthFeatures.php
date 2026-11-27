@@ -12,10 +12,6 @@ final class AuthFeatures
         return (bool) config('auth.password_login', true);
     }
 
-    /**
-     * Google sign-in is on only once the OAuth client is configured, so a
-     * deploy without the keys simply hides the button.
-     */
     public static function googleLogin(): bool
     {
         return filled(config('services.google.client_id'))

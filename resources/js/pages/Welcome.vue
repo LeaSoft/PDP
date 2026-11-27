@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import ThemeToggle from '@/components/ThemeToggle.vue';
 import { dashboard, login, register } from '@/routes';
+import type { AuthFeatures } from '@/types';
 import { Head, Link } from '@inertiajs/vue3';
 import { onMounted } from 'vue';
+
+defineProps<{ authFeatures: AuthFeatures }>();
 
 // Simple scroll-reveal animations using IntersectionObserver
 onMounted(() => {
@@ -87,6 +90,7 @@ onMounted(() => {
                             Sign in
                         </Link>
                         <Link
+                            v-if="authFeatures.passwordLogin"
                             :href="register()"
                             class="inline-flex h-10 items-center justify-center rounded-md border border-[var(--border)] bg-transparent px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus:ring-2 focus:ring-[var(--ring)] focus:outline-none"
                         >
@@ -824,7 +828,11 @@ onMounted(() => {
                                     <Link :href="login()" class="btn-primary">
                                         Sign in
                                     </Link>
-                                    <Link :href="register()" class="btn-ghost">
+                                    <Link
+                                        v-if="authFeatures.passwordLogin"
+                                        :href="register()"
+                                        class="btn-ghost"
+                                    >
                                         Create account
                                     </Link>
                                 </div>
@@ -904,10 +912,19 @@ onMounted(() => {
                                     </li>
                                 </ol>
                                 <div class="mt-8 flex gap-3">
-                                    <Link :href="register()" class="btn-primary"
+                                    <Link
+                                        :href="
+                                            authFeatures.passwordLogin
+                                                ? register()
+                                                : login()
+                                        "
+                                        class="btn-primary"
                                         >Start your PDP</Link
                                     >
-                                    <Link :href="login()" class="btn-ghost"
+                                    <Link
+                                        v-if="authFeatures.passwordLogin"
+                                        :href="login()"
+                                        class="btn-ghost"
                                         >I already have an account</Link
                                     >
                                 </div>
@@ -1145,7 +1162,10 @@ onMounted(() => {
                             <Link :href="login()" class="btn-primary"
                                 >Sign in</Link
                             >
-                            <Link :href="register()" class="btn-ghost"
+                            <Link
+                                v-if="authFeatures.passwordLogin"
+                                :href="register()"
+                                class="btn-ghost"
                                 >Create account</Link
                             >
                         </div>

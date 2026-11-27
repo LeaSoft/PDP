@@ -36,15 +36,17 @@ In `.env`:
 
 ```dotenv
 COMPANY_EMAIL_DOMAINS=leasoft.org
-AUTH_PASSWORD_LOGIN=true
+AUTH_PASSWORD_LOGIN=false
 GOOGLE_CLIENT_ID=<client id>
 GOOGLE_CLIENT_SECRET=<client secret>
 GOOGLE_REDIRECT_URI=http://localhost:8080/auth/google/callback
 ```
 
 Then run `docker compose exec php php artisan migrate` and open
-http://localhost:8080/login. The "Continue with Google" button appears only when all
-three `GOOGLE_*` values are set.
+http://localhost:8080/login. Google-only mode shows the corporate sign-in card
+even with empty credentials. Its button is disabled until all three `GOOGLE_*`
+values are set. After updating the running PHP configuration, the same button
+opens Google using the existing frontend build.
 
 ## 3. Production rollout
 
@@ -75,37 +77,69 @@ keys are in `.env`.
    GOOGLE_REDIRECT_URI=https://pdp.leasoft.co/auth/google/callback
    ```
 
-   Then restart the container so it reads the new values:
-   `docker compose -f docker-compose.prod.yaml up -d --force-recreate php`.
+   In the server shell, export the running release's `IMAGE_TAG` as described in
+   [the runbook](runbook.md). Keep that tag for every container recreation below.
+   Run `docker compose -f docker-compose.prod.yaml up -d --no-deps --force-recreate php`.
+
+4. In the running PHP container verify the effective configuration without printing
+   the OAuth secret:
+
+   ```bash
+   docker compose -f docker-compose.prod.yaml exec php php artisan tinker --execute='dump(\App\Support\AuthFeatures::passwordLogin(), \App\Support\AuthFeatures::googleLogin(), config("auth.company_email_domains"), config("services.google.redirect"));'
+   ```
+
+   Expect both flags to be true, the single domain `leasoft.org`, and the HTTPS
+   production callback registered in Google Cloud. An Internal OAuth client may stop an external
+   user on Google's own screen before PDP receives a callback.
 
 **Stage 2. Everyone links Google.**
 
-1. In `/admin/users`, compare each person's email with their real Google Workspace
+1. Review every page of `/admin/users`, including administrators. Compare each
+   unlinked person's email with their real Google Workspace
    address. If someone has a personal address or an old alias, change it to their
    Google address (the person can do it in profile settings) **before** they sign in
-   with Google. Otherwise Google creates a second, empty account. If that happens,
-   delete the empty duplicate (phpMyAdmin) and fix the email on the old account.
-2. Everyone signs in once with "Continue with Google". The **Google** column in
-   `/admin/users` shows ✓ for linked accounts.
+   with Google. Otherwise Google creates a separate account. Resolve mismatches
+   before cutover so the employee signs in to the account that owns their PDPs.
+2. Once the addresses match, pilot "Continue with Google" with an employee and
+   an administrator. Verify the employee can see their existing PDP and the
+   administrator can still open `/admin/users`. Then have the remaining active
+   users sign in once. The **Google** column shows ✓ for linked accounts.
 
 **Stage 3. Switch to Google-only** when every active user shows ✓.
 
-1. Set `AUTH_PASSWORD_LOGIN=false` in `/pdp/PDP/.env` and recreate the `php`
-   container as above. Password login, registration, password reset, the Password
-   settings page and account deletion are closed.
-2. Sign everyone out once, so old sessions and remember-me cookies (they last for
+1. Confirm how active sessions are stored before scheduling the sign-out:
+
+   ```bash
+   docker compose -f docker-compose.prod.yaml exec php php artisan tinker --execute='dump(config("session.driver"), config("session.connection") ?: config("database.default"), config("database.default"), config("session.table"));'
+   ```
+
+   The command below clears the configured sessions table on the default database
+   connection. Verify that the driver is `database`, both connections match and
+   the table holds the active sessions. If production uses a different store,
+   arrange its invalidation before cutover.
+2. Set `AUTH_PASSWORD_LOGIN=false` in `/pdp/PDP/.env` and recreate `php` with
+   the running release tag. Repeat the effective configuration check. Expect
+   password login off and Google login on. In a private window check the single
+   Google button and corporate hint, sign in, and reopen the same PDP.
+3. Sign everyone out once, so old sessions and remember-me cookies (they last for
    months) stop working:
 
    ```bash
    docker compose -f docker-compose.prod.yaml exec php php artisan pdp:logout-everyone --force
    ```
 
+4. Reopen a protected page in a previously active session and confirm it asks for
+   sign-in. Sign in again through Google. For a guest, the old registration,
+   forgot-password, emailed reset, password settings and password confirmation
+   links should all lead to `/login`. Settings should omit Password.
+
 From then on, when IT suspends someone's Google account, they can no longer sign in,
 and their open PDP session ends at most `SESSION_LIFETIME` (120) minutes after their
 last action.
 
-**Rollback / emergency access:** set `AUTH_PASSWORD_LOGIN=true` and recreate the
-container. Passwords are kept in the database.
+**Rollback / emergency access:** set `AUTH_PASSWORD_LOGIN=true`, recreate `php`
+with the same release tag, and verify password sign-in. Passwords are kept in the
+database. Anyone signed out during cutover will need to sign in again.
 
 ## Limitations
 
