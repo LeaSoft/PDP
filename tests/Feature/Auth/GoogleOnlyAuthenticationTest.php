@@ -11,25 +11,15 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
-/**
- * AUTH_PASSWORD_LOGIN=false: the app is Google-only.
- */
-class PasswordLoginSwitchTest extends TestCase
+class GoogleOnlyAuthenticationTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        config(['auth.password_login' => false]);
-    }
 
     public function test_password_login_is_closed(): void
     {
         $user = User::factory()->create();
 
-        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+        $this->post('/login', ['email' => $user->email, 'password' => 'password'])
             ->assertNotFound();
 
         $this->assertGuest();
@@ -49,8 +39,7 @@ class PasswordLoginSwitchTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('auth/Login')
-                ->where('authFeatures.passwordLogin', false)
-                ->where('authFeatures.googleLogin', $googleReady));
+                ->where('googleConfigured', $googleReady));
     }
 
     public static function legacyPasswordPages(): array
@@ -90,7 +79,7 @@ class PasswordLoginSwitchTest extends TestCase
 
     public function test_password_registration_is_closed(): void
     {
-        $this->post(route('register.store'), [
+        $this->post('/register', [
             'name' => 'Test User',
             'email' => 'test@leasoft.org',
             'password' => 'password',
@@ -105,8 +94,8 @@ class PasswordLoginSwitchTest extends TestCase
         Notification::fake();
         $user = User::factory()->create();
 
-        $this->post(route('password.email'), ['email' => $user->email])->assertNotFound();
-        $this->post(route('password.store'), [])->assertNotFound();
+        $this->post('/forgot-password', ['email' => $user->email])->assertNotFound();
+        $this->post('/reset-password', [])->assertNotFound();
         Notification::assertNothingSent();
     }
 
@@ -114,12 +103,12 @@ class PasswordLoginSwitchTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->put(route('password.update'), [
+        $this->actingAs($user)->put('/settings/password', [
             'current_password' => 'password',
             'password' => 'new-password',
             'password_confirmation' => 'new-password',
         ])->assertNotFound();
-        $this->delete(route('profile.destroy'), ['password' => 'password'])->assertNotFound();
+        $this->delete('/settings/profile', ['password' => 'password'])->assertNotFound();
 
         $this->assertSame($user->password, $user->fresh()?->password);
     }
@@ -128,10 +117,10 @@ class PasswordLoginSwitchTest extends TestCase
     {
         $this->actingAs(User::factory()->create());
 
-        $this->post(route('password.confirm.store'), ['password' => 'password'])
+        $this->post('/user/confirm-password', ['password' => 'password'])
             ->assertNotFound()
             ->assertSessionMissing('auth.password_confirmed_at');
-        $this->get(route('password.confirmation'))->assertNotFound();
+        $this->get('/user/confirmed-password-status')->assertNotFound();
     }
 
     public function test_logout_everyone_clears_sessions_and_remember_me_tokens(): void

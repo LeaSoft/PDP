@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Auth;
 use App\Actions\Auth\GoogleSignInRejected;
 use App\Actions\Auth\ResolveGoogleUser;
 use App\Http\Controllers\Controller;
-use App\Support\AuthFeatures;
 use App\Support\CompanyEmail;
+use App\Support\GoogleOAuth;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -22,7 +22,7 @@ class GoogleAuthController extends Controller
      */
     public function redirect(): SymfonyRedirectResponse
     {
-        abort_unless(AuthFeatures::googleLogin(), 404);
+        abort_unless(GoogleOAuth::configured(), 404);
 
         $parameters = ['prompt' => 'select_account'];
 
@@ -40,7 +40,7 @@ class GoogleAuthController extends Controller
      */
     public function callback(Request $request, ResolveGoogleUser $resolveGoogleUser): RedirectResponse
     {
-        abort_unless(AuthFeatures::googleLogin(), 404);
+        abort_unless(GoogleOAuth::configured(), 404);
 
         if ($request->filled('error')) {
             return $this->failed('Google sign-in was cancelled.');

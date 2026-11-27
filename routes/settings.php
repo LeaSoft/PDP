@@ -1,25 +1,18 @@
 <?php
 
-use App\Http\Controllers\Settings\PasswordController;
 use App\Http\Controllers\Settings\ProfileController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+
+Route::get('settings/password', fn () => to_route('login'));
+Route::put('settings/password', fn () => abort(404));
+Route::delete('settings/profile', fn () => abort(404));
 
 Route::middleware('auth')->group(function () {
     Route::redirect('settings', '/settings/profile');
 
     Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
-    // Deleting the account and changing the password both need the current password
-    Route::middleware('password.login')->group(function () {
-        Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
-
-        Route::get('settings/password', [PasswordController::class, 'edit'])->name('password.edit');
-
-        Route::put('settings/password', [PasswordController::class, 'update'])
-            ->middleware('throttle:6,1')
-            ->name('password.update');
-    });
 
     Route::get('settings/appearance', function () {
         return Inertia::render('settings/Appearance');

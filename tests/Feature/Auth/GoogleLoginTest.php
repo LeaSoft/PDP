@@ -103,7 +103,6 @@ class GoogleLoginTest extends TestCase
     #[DataProvider('rejectedAccounts')]
     public function test_rejected_accounts_see_the_reason_on_the_login_page(array $claims, string $reason): void
     {
-        config(['auth.password_login' => false]);
         $this->fakeGoogleAccount($claims);
 
         $this->get(route('google.callback'))
@@ -119,13 +118,14 @@ class GoogleLoginTest extends TestCase
 
     public function test_existing_account_with_the_same_email_is_linked_and_keeps_its_data(): void
     {
-        config(['session.driver' => 'database', 'auth.password_login' => false]);
+        config(['session.driver' => 'database']);
 
         $user = User::factory()->unverified()->create([
             'email' => 'olena@leasoft.org',
             'is_moderator' => true,
         ]);
         $pdp = Pdp::create(['user_id' => $user->id, 'title' => 'My PDP', 'priority' => 'Medium', 'status' => 'Planned']);
+        $user->forceFill(['two_factor_secret' => encrypt('legacy-secret')])->save();
         $oldRememberToken = $user->remember_token;
         // A session somebody else may have opened with the password
         DB::table('sessions')->insert([

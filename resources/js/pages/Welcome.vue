@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import ThemeToggle from '@/components/ThemeToggle.vue';
-import { dashboard, login, register } from '@/routes';
-import type { AuthFeatures } from '@/types';
+import { dashboard, login } from '@/routes';
 import { Head, Link } from '@inertiajs/vue3';
 import { onMounted } from 'vue';
-
-defineProps<{ authFeatures: AuthFeatures }>();
 
 // Simple scroll-reveal animations using IntersectionObserver
 onMounted(() => {
@@ -88,13 +85,6 @@ onMounted(() => {
                             class="inline-flex h-10 items-center justify-center rounded-md bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-colors hover:opacity-90 focus:ring-2 focus:ring-[var(--ring)] focus:outline-none"
                         >
                             Sign in
-                        </Link>
-                        <Link
-                            v-if="authFeatures.passwordLogin"
-                            :href="register()"
-                            class="inline-flex h-10 items-center justify-center rounded-md border border-[var(--border)] bg-transparent px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus:ring-2 focus:ring-[var(--ring)] focus:outline-none"
-                        >
-                            Create account
                         </Link>
                     </div>
                     <ul
@@ -828,13 +818,6 @@ onMounted(() => {
                                     <Link :href="login()" class="btn-primary">
                                         Sign in
                                     </Link>
-                                    <Link
-                                        v-if="authFeatures.passwordLogin"
-                                        :href="register()"
-                                        class="btn-ghost"
-                                    >
-                                        Create account
-                                    </Link>
                                 </div>
                             </div>
                             <div class="relative" data-reveal>
@@ -912,20 +895,8 @@ onMounted(() => {
                                     </li>
                                 </ol>
                                 <div class="mt-8 flex gap-3">
-                                    <Link
-                                        :href="
-                                            authFeatures.passwordLogin
-                                                ? register()
-                                                : login()
-                                        "
-                                        class="btn-primary"
+                                    <Link :href="login()" class="btn-primary"
                                         >Start your PDP</Link
-                                    >
-                                    <Link
-                                        v-if="authFeatures.passwordLogin"
-                                        :href="login()"
-                                        class="btn-ghost"
-                                        >I already have an account</Link
                                     >
                                 </div>
                             </div>
@@ -1162,12 +1133,6 @@ onMounted(() => {
                             <Link :href="login()" class="btn-primary"
                                 >Sign in</Link
                             >
-                            <Link
-                                v-if="authFeatures.passwordLogin"
-                                :href="register()"
-                                class="btn-ghost"
-                                >Create account</Link
-                            >
                         </div>
                     </div>
                 </section>
@@ -1186,9 +1151,6 @@ onMounted(() => {
 /* Buttons */
 .btn-primary {
     @apply inline-flex h-11 items-center justify-center rounded-md bg-[var(--primary)] px-5 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-all hover:opacity-90 focus:ring-2 focus:ring-[var(--ring)] focus:outline-none;
-}
-.btn-ghost {
-    @apply inline-flex h-11 items-center justify-center rounded-md border border-[var(--border)] bg-transparent px-5 text-sm font-medium text-[var(--foreground)] transition-all hover:bg-[var(--secondary)] focus:ring-2 focus:ring-[var(--ring)] focus:outline-none;
 }
 
 /* Brand gradient text */

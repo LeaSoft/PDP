@@ -7,6 +7,7 @@ use App\Http\Controllers\PdpController;
 use App\Http\Controllers\PdpSkillController;
 use App\Http\Controllers\PdpProgressController;
 use App\Http\Controllers\UserProfessionalLevelController;
+use App\Http\Controllers\UserLevelsController;
 use App\Http\Controllers\CuratorController;
 use App\Http\Controllers\AdminDashboardController;
 use Inertia\Inertia as InertiaFacade;
@@ -112,6 +113,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Moderator or Super Admin can adjust level for any user (keep verified requirement)
     Route::put('/users/{user}/pro-level.json', [UserProfessionalLevelController::class, 'setForUser']);
+    Route::get('/users/levels', [UserLevelsController::class, 'page']);
+    Route::get('/users/levels.json', [UserLevelsController::class, 'index']);
 
     Route::delete('/pdps/{pdp}/skills/{skill}.json', [PdpSkillController::class, 'destroy']);
 
