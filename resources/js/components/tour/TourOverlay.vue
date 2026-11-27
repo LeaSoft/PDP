@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
-import { TOUR_STEPS } from '@/tour/steps';
+import { TOUR_STEPS, type TourStep } from '@/tour/steps';
 import { useTour } from '@/tour/useTour';
 import { router } from '@inertiajs/vue3';
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
@@ -10,6 +10,7 @@ const GAP = 12;
 const CARD_W = 340;
 const POLL_MS = 100;
 const WAIT_MS = 3000;
+const GRACE_MS = 600; // how long a step stays blank before the centred card appears
 
 const { active, index, step, pdpId, next, back, end } = useTour();
 
@@ -117,13 +118,17 @@ function visit(url: string): Promise<void> {
     });
 }
 
-function waitForTarget(name: string, id: number): Promise<HTMLElement | null> {
+function waitForTarget(
+    name: string,
+    id: number,
+    ms: number,
+): Promise<HTMLElement | null> {
     return new Promise((resolve) => {
         const started = Date.now();
         const tick = () => {
             if (id !== runId) return resolve(null);
             const el = findVisible(name);
-            if (el || Date.now() - started >= WAIT_MS) return resolve(el);
+            if (el || Date.now() - started >= ms) return resolve(el);
             pollTimer = setTimeout(tick, POLL_MS);
         };
         tick();
@@ -145,16 +150,32 @@ async function showStep() {
     cardStyle.value = { ...cardStyle.value, ...HIDDEN };
 
     let el: HTMLElement | null = null;
+    let stillLooking = false;
     if (s.needsPdp && pdpId.value === null) {
         // Nothing to open: explain in the centre instead.
     } else {
         const url = s.url.replace('{pdp}', String(pdpId.value ?? ''));
         if (url !== currentUrl()) await visit(url);
         if (id !== runId) return;
-        el = await waitForTarget(s.target, id);
+        el = await waitForTarget(s.target, id, GRACE_MS);
         if (id !== runId) return;
+        stillLooking = !el;
     }
 
+    await present(s, el, id, true);
+    if (!stillLooking || id !== runId) return;
+    // The centred card is already up; move it if the target shows up late
+    el = await waitForTarget(s.target, id, WAIT_MS - GRACE_MS);
+    if (el && id === runId) await present(s, el, id, false);
+}
+
+async function present(
+    s: TourStep,
+    el: HTMLElement | null,
+    id: number,
+    focus: boolean,
+) {
+    observer?.disconnect();
     if (el) {
         el.scrollIntoView({ block: 'center' });
         targetEl = el;
@@ -170,6 +191,7 @@ async function showStep() {
     observer = new ResizeObserver(measure);
     observer.observe(document.body);
     if (targetEl) observer.observe(targetEl);
+    if (!focus) return;
     await nextTick();
     if (id !== runId) return;
     cardEl.value?.querySelector<HTMLElement>('[data-tour-next]')?.focus();
@@ -316,20 +338,11 @@ onBeforeUnmount(cleanup);
                 </div>
                 <div class="flex items-center gap-2">
                     <Button
-                        v-if="!isLast()"
                         type="button"
                         variant="ghost"
                         size="sm"
                         @click="end(false)"
-                        >Skip tour</Button
-                    >
-                    <Button
-                        v-else
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        @click="end(false)"
-                        >Close</Button
+                        >{{ isLast() ? 'Close' : 'Skip tour' }}</Button
                     >
                     <div class="ml-auto flex gap-2">
                         <Button

@@ -2,19 +2,14 @@
 
 use App\Http\Controllers\Settings\ProfileController;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
-
-Route::get('settings/password', fn () => to_route('login'));
-Route::put('settings/password', fn () => abort(404));
-Route::delete('settings/profile', fn () => abort(404));
 
 Route::middleware('auth')->group(function () {
-    Route::redirect('settings', '/settings/profile');
+    Route::get('settings', [ProfileController::class, 'edit'])->name('settings.edit');
+    Route::patch('settings', [ProfileController::class, 'update'])->name('settings.update');
+    Route::delete('settings', [ProfileController::class, 'destroy'])->name('settings.destroy');
 
-    Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
-
-    Route::get('settings/appearance', function () {
-        return Inertia::render('settings/Appearance');
-    })->name('appearance.edit');
+    // Old settings pages now live on the single settings page
+    Route::get('settings/profile', fn () => to_route('settings.edit'));
+    Route::get('settings/password', fn () => to_route('settings.edit'));
+    Route::get('settings/appearance', fn () => to_route('settings.edit'));
 });

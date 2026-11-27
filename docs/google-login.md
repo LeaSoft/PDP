@@ -10,7 +10,7 @@ granted in `/admin/users`.
 
 An existing PDP account with the same email is linked on the first Google sign-in
 and keeps all its PDPs, mentors, levels and notifications. Linking rotates the
-remember-me token and makes the email read-only in the profile. With database
+remember-me token and makes the email read-only: it is shown on `/settings` and cannot be changed in the app. With database
 sessions on the default connection it also clears the user's previous sessions.
 
 Two-factor authentication in PDP is switched off: the second factor is Google's
@@ -78,7 +78,8 @@ account and OAuth checks on the running installation before deploying it.
 
 6. Reopen a protected page in an old session and confirm it requires sign-in.
    Old registration, password recovery, password settings and confirmation links
-   should redirect to `/login`.
+   should redirect to `/login`. Old settings links (`/settings/profile`,
+   `/settings/password`, `/settings/appearance`) open `/settings` for signed-in users.
 
 If the release must be rolled back, follow the image rollback procedure in the
 [runbook](runbook.md). Users whose sessions were invalidated must sign in again.

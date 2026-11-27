@@ -32,7 +32,7 @@ class AdminEntriesController extends Controller
         $query = DB::table('pdp_skill_criterion_progress as p')
             ->select([
                 'p.id as entry_id',
-                'u.name as user_name',
+                DB::raw("COALESCE(u.name, 'Deleted user') as user_name"),
                 'd.title as pdp_title',
                 's.skill as skill_name',
                 'p.status',
@@ -42,7 +42,7 @@ class AdminEntriesController extends Controller
             ])
             ->join('pdp_skills as s', 's.id', '=', 'p.pdp_skill_id')
             ->join('pdps as d', 'd.id', '=', 's.pdp_id')
-            ->join('users as u', 'u.id', '=', 'p.user_id')
+            ->leftJoin('users as u', 'u.id', '=', 'p.user_id')
             // pick any assigned curator (first by id)
             ->leftJoin(DB::raw('(
                 SELECT pc.pdp_id, MIN(pc.user_id) as curator_id
@@ -66,7 +66,7 @@ class AdminEntriesController extends Controller
         if ($sortBy === 'days_pending') {
             $query->orderBy(DB::raw('days_pending'), $sortDir);
         } elseif ($sortBy === 'user_name') {
-            $query->orderBy('u.name', $sortDir);
+            $query->orderBy(DB::raw("COALESCE(u.name, 'Deleted user')"), $sortDir);
         } elseif ($sortBy === 'pdp_title') {
             $query->orderBy('d.title', $sortDir);
         } else {

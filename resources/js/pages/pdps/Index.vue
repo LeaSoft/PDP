@@ -1301,7 +1301,7 @@ async function refreshUnseen() {
                                                 class="flex items-center gap-2"
                                             >
                                                 <span
-                                                    >{{ e.user?.name || 'You' }}
+                                                    >{{ e.user?.name || 'Deleted user' }}
                                                     ·
                                                     {{
                                                         formatKyivDateTime(

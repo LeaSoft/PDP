@@ -63,20 +63,6 @@ class SecurityHardeningTest extends TestCase
         $this->assertArrayNotHasKey('two_factor_recovery_codes', $data);
     }
 
-    public function test_profile_email_can_only_change_to_company_domain(): void
-    {
-        $user = User::factory()->create(['email' => 'legacy@example.com']);
-
-        // Keeping a legacy address while editing the name still works
-        $this->actingAs($user)->patch(route('profile.update'), ['name' => 'New Name', 'email' => 'legacy@example.com'])
-            ->assertSessionHasNoErrors();
-
-        $this->actingAs($user)->patch(route('profile.update'), ['name' => 'New Name', 'email' => 'someone@gmail.com'])
-            ->assertSessionHasErrors('email');
-
-        $this->assertSame('legacy@example.com', $user->fresh()->email);
-    }
-
     public function test_import_rejects_oversized_payloads(): void
     {
         $user = User::factory()->create();
