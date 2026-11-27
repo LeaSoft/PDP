@@ -25,7 +25,7 @@ withDefaults(
                 <Breadcrumbs :breadcrumbs="breadcrumbs" />
             </template>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2" data-tour="header-tools">
             <ThemeToggle />
             <NotificationBell />
         </div>

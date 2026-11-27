@@ -1025,6 +1025,8 @@ onMounted(async () => {
             curators.value = [];
         }
         await loadSkills(deepPdp);
+        // A direct link to the annex of a PDP (dashboard link, product tour) must load it
+        if (activeTab.value === 'Annex') await loadAnnex(deepPdp);
         await refreshUnseen();
         if (deepSkill && deepCriterion != null) {
             const s = skills.value.find((sk) => sk.id === deepSkill);
@@ -1142,6 +1144,7 @@ async function refreshUnseen() {
                                 selectedPdpIsEditable
                             "
                             class="flex gap-2"
+                            data-tour="pdp-actions"
                         >
                             <button
                                 class="rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
@@ -1170,6 +1173,7 @@ async function refreshUnseen() {
                             "
                         >
                             <button
+                                data-tour="annex-download"
                                 class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-sm hover:opacity-90"
                                 @click="downloadCurrentPdpAnnex"
                             >

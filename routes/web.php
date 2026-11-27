@@ -10,6 +10,7 @@ use App\Http\Controllers\PdpController;
 use App\Http\Controllers\PdpSkillController;
 use App\Http\Controllers\PdpProgressController;
 use App\Http\Controllers\UserProfessionalLevelController;
+use App\Http\Controllers\UserTourController;
 use App\Http\Controllers\UserLevelsController;
 use App\Http\Controllers\CuratorController;
 use App\Http\Controllers\AdminDashboardController;
@@ -58,6 +59,7 @@ Route::middleware(['auth'])->group(function () {
     // GET/POST are available for any authenticated (even unverified) user to set initial level right after registration
     Route::get('/profile/pro-level.json', [UserProfessionalLevelController::class, 'show']);
     Route::post('/profile/pro-level.json', [UserProfessionalLevelController::class, 'setSelf']);
+    Route::post('/profile/tour-seen.json', [UserTourController::class, 'seen']);
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {

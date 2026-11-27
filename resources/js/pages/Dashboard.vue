@@ -381,6 +381,7 @@ onUnmounted(() => {
 
                     <!-- Middle-top: Professional level -->
                     <div
+                        data-tour="level"
                         class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
                     >
                         <div
@@ -468,6 +469,7 @@ onUnmounted(() => {
 
                     <!-- Right-top: Pending approvals list -->
                     <div
+                        data-tour="pending-approvals"
                         class="relative overflow-hidden rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
                     >
                         <div
@@ -570,6 +572,7 @@ onUnmounted(() => {
 
                 <!-- Bottom: PDP Progress — KPI tiles + per-skill breakdown -->
                 <div
+                    data-tour="pdp-progress"
                     class="relative flex-1 rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
                 >
                     <div class="mb-5 flex items-center justify-between gap-3">

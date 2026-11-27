@@ -289,7 +289,7 @@ onMounted(() => {
                     <div v-else-if="mentees.length === 0" class="text-xs text-muted-foreground">
                         No assigned users found
                     </div>
-                    <div v-else class="space-y-2">
+                    <div v-else data-tour="mentee-approvals" class="space-y-2">
                         <button
                             v-for="mentee in mentees"
                             :key="mentee.user_id"

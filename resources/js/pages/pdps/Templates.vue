@@ -116,6 +116,7 @@ onMounted(loadTemplates);
                 <div v-else>
                     <div
                         v-if="templates.length"
+                        data-tour="templates"
                         class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
                     >
                         <div

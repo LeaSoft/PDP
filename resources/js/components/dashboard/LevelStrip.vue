@@ -51,6 +51,7 @@ onBeforeUnmount(() => {
 
 <template>
     <div
+        data-tour="level"
         class="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border px-5 py-3.5"
     >
         <div class="flex flex-col gap-1">
