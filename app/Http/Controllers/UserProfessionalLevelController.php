@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\ProfessionalLevelService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use App\Models\AdminActionLog;
 use App\Models\User;
 
 class UserProfessionalLevelController extends Controller
@@ -80,8 +81,17 @@ class UserProfessionalLevelController extends Controller
             return response()->json(['message' => 'Unknown level key'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
+        $previous = $user->pro_level_key;
         $user->pro_level_key = $key;
         $user->save();
+
+        AdminActionLog::create([
+            'admin_user_id' => (int) $actor->id,
+            'action' => 'update_user_pro_level',
+            'target_type' => 'user',
+            'target_id' => (int) $user->id,
+            'meta' => ['from' => $previous, 'to' => $key],
+        ]);
 
         $data = $this->service->current($user);
         $data['levels'] = $levels;

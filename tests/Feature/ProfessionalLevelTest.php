@@ -84,6 +84,12 @@ class ProfessionalLevelTest extends TestCase
                 ->putJson("/users/{$user->id}/pro-level.json", ['level_key' => 'middle'])
                 ->assertOk();
             $this->assertSame('middle', $user->fresh()->pro_level_key);
+            $this->assertDatabaseHas('admin_action_logs', [
+                'admin_user_id' => $actor->id,
+                'action' => 'update_user_pro_level',
+                'target_id' => $user->id,
+                'meta' => json_encode(['from' => 'junior', 'to' => 'middle']),
+            ]);
         }
     }
 
@@ -96,5 +102,6 @@ class ProfessionalLevelTest extends TestCase
             ->putJson("/users/{$user->id}/pro-level.json", ['level_key' => 'middle'])
             ->assertForbidden();
         $this->assertSame('junior', $user->fresh()->pro_level_key);
+        $this->assertDatabaseCount('admin_action_logs', 0);
     }
 }

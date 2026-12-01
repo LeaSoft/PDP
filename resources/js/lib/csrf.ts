@@ -54,3 +54,14 @@ export async function fetchJson(path: string, options: RequestInit = {}): Promis
   if (res.status === 204) return null
   return res.json()
 }
+
+// fetchJson throws Error(<response body text>); returns the `message` of a JSON error body, never raw text or HTML
+export function jsonErrorMessage(e: unknown, fallback = ''): string {
+  try {
+    const parsed = JSON.parse(e instanceof Error ? e.message : '')
+    if (typeof parsed?.message === 'string' && parsed.message) return parsed.message
+  } catch {
+    // not JSON
+  }
+  return fallback
+}

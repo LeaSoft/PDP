@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
-import { fetchJson } from '@/lib/csrf';
+import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
 import type { User } from '@/types';
 import { router, usePage } from '@inertiajs/vue3';
 import {
@@ -36,18 +36,6 @@ const tileEls = ref<HTMLElement[]>([]);
 const selected = computed(
     () => levels.value.find((l) => l.key === selectedKey.value) ?? null,
 );
-
-// fetchJson throws Error(<response body text>) without the status, so read the message from the JSON body.
-function errorMessage(e: unknown): string {
-    const raw = e instanceof Error ? e.message : '';
-    try {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed.message === 'string') return parsed.message;
-    } catch {
-        // not JSON (e.g. an HTML error page): do not surface it
-    }
-    return '';
-}
 
 function focusSelected() {
     nextTick(() => {
@@ -142,7 +130,7 @@ async function submit() {
         window.dispatchEvent(new CustomEvent('pro-level:updated'));
         router.reload({ only: ['auth'] });
     } catch (e) {
-        const message = errorMessage(e);
+        const message = jsonErrorMessage(e);
         if (message === ALREADY_SET) {
             open.value = false;
             window.dispatchEvent(new CustomEvent('pro-level:updated'));

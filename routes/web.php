@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\NotificationController;
+use App\Models\Pdp;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use App\Http\Controllers\PdpController;
@@ -24,8 +27,13 @@ Route::get('/', function () {
     return Inertia::render('Welcome');
 })->name('home');
 
-Route::get('dashboard', function () {
-    return Inertia::render('Dashboard');
+Route::get('dashboard', function (Request $request) {
+    $user = $request->user();
+
+    return Inertia::render('Dashboard', [
+        'hasOwnPdps' => Pdp::where('user_id', $user->id)->exists(),
+        'hasMenteePdps' => DB::table('pdp_curators')->where('user_id', $user->id)->exists(),
+    ]);
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 // PDP list page
