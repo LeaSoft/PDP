@@ -116,24 +116,11 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Password Login
-    |--------------------------------------------------------------------------
-    |
-    | When false, the app is Google-only: password login, registration,
-    | password reset and the password settings page are switched off.
-    | Setting it back to true is the rollback / emergency way in.
-    |
-    */
-
-    'password_login' => (bool) env('AUTH_PASSWORD_LOGIN', true),
-
-    /*
-    |--------------------------------------------------------------------------
     | Company Email Domains
     |--------------------------------------------------------------------------
     |
     | Comma-separated domains that count as company addresses. Used by
-    | registration, profile email changes and Google sign-in (where the
+    | profile email changes and Google sign-in (where the
     | Google Workspace "hd" claim must also be one of these domains).
     |
     */

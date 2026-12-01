@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StartingLevelDialog from '@/components/StartingLevelDialog.vue';
 import Toaster from '@/components/ui/Toaster.vue';
 import AppSidebarLayout from '@/layouts/app/AppSidebarLayout.vue';
 import type { BreadcrumbItemType } from '@/types';
@@ -63,5 +64,6 @@ function isTabActive(href: string): boolean {
             <slot />
         </div>
         <Toaster />
+        <StartingLevelDialog />
     </AppSidebarLayout>
 </template>

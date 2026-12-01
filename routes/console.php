@@ -9,7 +9,7 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Run once when switching to Google-only (AUTH_PASSWORD_LOGIN=false): old sessions and
+// Run once when deploying Google-only sign-in: old sessions and
 // remember-me cookies keep working otherwise, including for people who have left.
 Artisan::command('pdp:logout-everyone {--force}', function () {
     if (! $this->option('force') && ! $this->confirm('Sign everyone out (delete all sessions and remember-me tokens)?')) {

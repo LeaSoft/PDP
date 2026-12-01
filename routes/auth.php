@@ -4,9 +4,6 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
 use App\Http\Controllers\Auth\GoogleAuthController;
-use App\Http\Controllers\Auth\NewPasswordController;
-use App\Http\Controllers\Auth\PasswordResetLinkController;
-use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
 
@@ -20,31 +17,16 @@ Route::middleware('guest')->group(function () {
     Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
         ->middleware('throttle:20,1')
         ->name('google.callback');
-
-    Route::middleware('password.login')->group(function () {
-        Route::get('register', [RegisteredUserController::class, 'create'])
-            ->name('register');
-
-        Route::post('register', [RegisteredUserController::class, 'store'])
-            ->middleware('throttle:10,1')
-            ->name('register.store');
-
-        Route::post('login', [AuthenticatedSessionController::class, 'store'])
-            ->name('login.store');
-
-        Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
-            ->name('password.request');
-
-        Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
-            ->name('password.email');
-
-        Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
-            ->name('password.reset');
-
-        Route::post('reset-password', [NewPasswordController::class, 'store'])
-            ->name('password.store');
-    });
 });
+
+// Old bookmarks and reset emails lead to sign-in, even for an existing session.
+foreach (['register', 'forgot-password', 'reset-password/{token}', 'user/confirm-password'] as $uri) {
+    Route::get($uri, fn () => to_route('login'));
+}
+
+foreach (['login', 'register', 'forgot-password', 'user/confirm-password'] as $uri) {
+    Route::post($uri, fn () => abort(404));
+}
 
 Route::middleware('auth')->group(function () {
     Route::get('verify-email', EmailVerificationPromptController::class)

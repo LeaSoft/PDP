@@ -4,28 +4,20 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { toUrl, urlIsActive } from '@/lib/utils';
 import { edit as editAppearance } from '@/routes/appearance';
-import { edit as editPassword } from '@/routes/password';
 import { edit as editProfile } from '@/routes/profile';
-import { type AppPageProps, type NavItem } from '@/types';
-import { Link, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import type { NavItem } from '@/types';
+import { Link } from '@inertiajs/vue3';
 
-const page = usePage<AppPageProps>();
-
-// Two-factor auth is switched off; the password page exists only while password login is on
-const sidebarNavItems = computed<NavItem[]>(() => [
+const sidebarNavItems: NavItem[] = [
     {
         title: 'Profile',
         href: editProfile(),
     },
-    ...(page.props.authFeatures.passwordLogin
-        ? [{ title: 'Password', href: editPassword() }]
-        : []),
     {
         title: 'Appearance',
         href: editAppearance(),
     },
-]);
+];
 
 const currentPath = typeof window !== undefined ? window.location.pathname : '';
 </script>

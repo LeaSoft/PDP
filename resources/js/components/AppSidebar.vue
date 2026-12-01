@@ -19,6 +19,7 @@ import { Link, usePage } from '@inertiajs/vue3';
 import {
     BookOpen,
     FileText,
+    GraduationCap,
     Layers,
     LayoutGrid,
     List,
@@ -46,8 +47,11 @@ function writeCuratorStatusCache(value: boolean) {
 }
 
 const isCurator = ref(readCuratorStatusCache());
-const page = usePage<{ auth: { user: { super_admin?: boolean } | null } }>();
+const page = usePage<{
+    auth: { user: { super_admin?: boolean; is_moderator?: boolean } | null };
+}>();
 const isSuperAdmin = computed(() => !!page.props.auth?.user?.super_admin);
+const isModerator = computed(() => !!page.props.auth?.user?.is_moderator);
 const { pendingApprovalsCount, loadPendingApprovalsCount } =
     usePendingApprovalsCount();
 
@@ -87,6 +91,14 @@ const mainNavItems = computed<NavItem[]>(() => {
                 pendingApprovalsCount.value > 0
                     ? pendingApprovalsCount.value
                     : undefined,
+        });
+    }
+
+    if (isModerator.value) {
+        items.push({
+            title: 'User Levels',
+            href: '/users/levels',
+            icon: GraduationCap,
         });
     }
 

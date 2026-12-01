@@ -77,15 +77,6 @@ class SecurityHardeningTest extends TestCase
         $this->assertSame('legacy@example.com', $user->fresh()->email);
     }
 
-    public function test_registration_is_throttled(): void
-    {
-        for ($i = 0; $i < 10; $i++) {
-            $this->post(route('register.store'))->assertStatus(302);
-        }
-
-        $this->post(route('register.store'))->assertStatus(429);
-    }
-
     public function test_import_rejects_oversized_payloads(): void
     {
         $user = User::factory()->create();

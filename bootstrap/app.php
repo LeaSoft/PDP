@@ -2,11 +2,9 @@
 
 use App\Http\Controllers\HealthController;
 use App\Http\Middleware\EnsureDatabaseIsMigrated;
-use App\Http\Middleware\EnsurePasswordLoginEnabled;
 use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
-use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -38,11 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Register route middleware aliases
         $middleware->alias([
             'super_admin' => EnsureSuperAdmin::class,
-            'password.login' => EnsurePasswordLoginEnabled::class,
         ]);
-
-        // Handle old password links before auth can save them as the post-login destination.
-        $middleware->prependToPriorityList(AuthenticatesRequests::class, EnsurePasswordLoginEnabled::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //

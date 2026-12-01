@@ -6,11 +6,6 @@ export interface Auth {
     googleLinked: boolean;
 }
 
-export interface AuthFeatures {
-    passwordLogin: boolean;
-    googleLogin: boolean;
-}
-
 export interface BreadcrumbItem {
     title: string;
     href: string;
@@ -30,7 +25,6 @@ export type AppPageProps<
     name: string;
     quote: { message: string; author: string };
     auth: Auth;
-    authFeatures: AuthFeatures;
     sidebarOpen: boolean;
 };
 
@@ -41,6 +35,7 @@ export interface User {
     avatar?: string;
     email_verified_at: string | null;
     is_moderator: boolean;
+    super_admin?: boolean;
     pro_level_key: string | null;
     current_level_key: string | null;
     created_at: string;

@@ -4,7 +4,6 @@ import { edit } from '@/routes/profile';
 import { send } from '@/routes/verification';
 import { Form, Head, Link, usePage } from '@inertiajs/vue3';
 
-import DeleteUser from '@/components/DeleteUser.vue';
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import InputError from '@/components/InputError.vue';
 import ProfessionalLevelBadge from '@/components/ProfessionalLevelBadge.vue';
@@ -32,8 +31,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
 const page = usePage<AppPageProps>();
 const user = page.props.auth.user;
 const googleLinked = page.props.auth.googleLinked;
-// Deleting the account asks for the current password, which Google-only users don't have
-const canDeleteAccount = page.props.authFeatures.passwordLogin;
 </script>
 
 <template>
@@ -137,8 +134,6 @@ const canDeleteAccount = page.props.authFeatures.passwordLogin;
                     </div>
                 </Form>
             </div>
-
-            <DeleteUser v-if="canDeleteAccount" />
         </SettingsLayout>
     </AppLayout>
 </template>

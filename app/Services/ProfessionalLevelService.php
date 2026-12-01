@@ -106,7 +106,7 @@ class ProfessionalLevelService
 
     /**
      * All levels from config, normalized and sorted by threshold ascending.
-     * Each item: [key, title, threshold]
+     * Each item: [key, title, description, threshold]
      */
     public function levels(): array
     {
@@ -117,6 +117,7 @@ class ProfessionalLevelService
             $normalized[] = [
                 'key' => (string) ($lvl['key'] ?? $lvl['title'] ?? 'level'),
                 'title' => (string) ($lvl['title'] ?? ucfirst((string) ($lvl['key'] ?? 'Level'))),
+                'description' => (string) ($lvl['description'] ?? ''),
                 'threshold' => (int) ($lvl['threshold'] ?? 0),
             ];
         }
