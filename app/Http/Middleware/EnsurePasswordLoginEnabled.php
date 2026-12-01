@@ -14,8 +14,12 @@ class EnsurePasswordLoginEnabled
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless(AuthFeatures::passwordLogin(), 404);
+        if (AuthFeatures::passwordLogin()) {
+            return $next($request);
+        }
 
-        return $next($request);
+        abort_unless($request->routeIs('register', 'password.request', 'password.reset', 'password.edit', 'password.confirm'), 404);
+
+        return to_route('login');
     }
 }

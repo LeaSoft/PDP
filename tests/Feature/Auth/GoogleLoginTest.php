@@ -6,6 +6,7 @@ use App\Models\Pdp;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Socialite\Socialite;
 use Laravel\Socialite\Two\User as SocialiteUser;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -85,25 +86,32 @@ class GoogleLoginTest extends TestCase
 
     public static function rejectedAccounts(): array
     {
+        $domainError = 'Only work Google accounts (@leasoft.org) can sign in.';
+        $verificationError = 'Your Google email address is not verified.';
+
         return [
-            'personal gmail' => [['email' => 'olena@gmail.com', 'hd' => null]],
-            'company address outside the Workspace (no hd)' => [['hd' => null]],
-            'another company Workspace' => [['email' => 'olena@other.com', 'hd' => 'other.com']],
-            'company hd with a foreign email' => [['email' => 'olena@other.com']],
-            'foreign hd with a company email' => [['hd' => 'other.com']],
-            'unverified email' => [['email_verified' => false]],
-            'email_verified missing' => [['email_verified' => null]],
+            'personal gmail' => [['email' => 'olena@gmail.com', 'hd' => null], $domainError],
+            'company address outside the Workspace (no hd)' => [['hd' => null], $domainError],
+            'another company Workspace' => [['email' => 'olena@other.com', 'hd' => 'other.com'], $domainError],
+            'company hd with a foreign email' => [['email' => 'olena@other.com'], $domainError],
+            'foreign hd with a company email' => [['hd' => 'other.com'], $domainError],
+            'unverified email' => [['email_verified' => false], $verificationError],
+            'email_verified missing' => [['email_verified' => null], $verificationError],
         ];
     }
 
     #[DataProvider('rejectedAccounts')]
-    public function test_accounts_that_are_not_company_workspace_accounts_are_rejected(array $claims): void
+    public function test_rejected_accounts_see_the_reason_on_the_login_page(array $claims, string $reason): void
     {
+        config(['auth.password_login' => false]);
         $this->fakeGoogleAccount($claims);
 
         $this->get(route('google.callback'))
-            ->assertRedirect(route('login'))
-            ->assertSessionHasErrors('google');
+            ->assertRedirect(route('login'));
+
+        $this->get(route('login'))->assertInertia(fn (Assert $page) => $page
+            ->component('auth/Login')
+            ->where('errors.google', $reason));
 
         $this->assertGuest();
         $this->assertDatabaseCount('users', 0);
@@ -111,7 +119,7 @@ class GoogleLoginTest extends TestCase
 
     public function test_existing_account_with_the_same_email_is_linked_and_keeps_its_data(): void
     {
-        config(['session.driver' => 'database']);
+        config(['session.driver' => 'database', 'auth.password_login' => false]);
 
         $user = User::factory()->unverified()->create([
             'email' => 'olena@leasoft.org',
@@ -137,7 +145,10 @@ class GoogleLoginTest extends TestCase
         $this->assertSame('google-123', $user->google_id);
         $this->assertNotNull($user->email_verified_at);
         $this->assertTrue($user->is_moderator, 'Linking must not change roles');
-        $this->assertSame($user->id, $pdp->fresh()->user_id);
+        $this->getJson('/pdps.json')->assertOk()
+            ->assertJsonPath('0.id', $pdp->id)
+            ->assertJsonPath('0.title', 'My PDP')
+            ->assertJsonPath('0.user_id', $user->id);
         $this->assertNotSame($oldRememberToken, $user->remember_token);
         $this->assertDatabaseMissing('sessions', ['id' => 'other-session']);
     }
@@ -175,7 +186,7 @@ class GoogleLoginTest extends TestCase
     {
         $this->get(route('google.callback', ['error' => 'access_denied']))
             ->assertRedirect(route('login'))
-            ->assertSessionHasErrors('google');
+            ->assertSessionHasErrors(['google' => 'Google sign-in was cancelled.']);
 
         $this->assertGuest();
     }

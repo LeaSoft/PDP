@@ -37,7 +37,7 @@ class ResolveGoogleUser
         // `hd` is present only for accounts managed by a Google Workspace; a personal Google account
         // registered on a company address has no `hd` and is rejected here.
         if (! CompanyEmail::isCompanyDomain($raw['hd'] ?? null) || ! CompanyEmail::isCompany($email)) {
-            throw new GoogleSignInRejected('Only work Google accounts '.CompanyEmail::label().' can sign in.');
+            throw new GoogleSignInRejected('Only work Google accounts ('.CompanyEmail::label().') can sign in.');
         }
 
         $linked = User::where('google_id', $googleId)->first();

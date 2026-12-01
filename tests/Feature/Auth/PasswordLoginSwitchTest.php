@@ -5,7 +5,10 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -32,19 +35,61 @@ class PasswordLoginSwitchTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_login_page_offers_only_google(): void
+    #[TestWith([null, false])]
+    #[TestWith(['test-client-secret', true])]
+    public function test_google_only_login_reflects_oauth_configuration(?string $secret, bool $googleReady): void
     {
+        config([
+            'services.google.client_id' => 'test-client-id',
+            'services.google.client_secret' => $secret,
+            'services.google.redirect' => 'http://localhost/auth/google/callback',
+        ]);
+
         $this->get(route('login'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('auth/Login')
-                ->where('authFeatures.passwordLogin', false));
+                ->where('authFeatures.passwordLogin', false)
+                ->where('authFeatures.googleLogin', $googleReady));
     }
 
-    public function test_registration_sends_people_to_the_login_page(): void
+    public static function legacyPasswordPages(): array
     {
-        $this->get(route('register'))->assertRedirect(route('login'));
+        return [
+            ['/register'],
+            ['/forgot-password'],
+            ['/reset-password/old-token?email=employee%40leasoft.org'],
+            ['/settings/password'],
+            ['/user/confirm-password'],
+        ];
+    }
 
+    #[DataProvider('legacyPasswordPages')]
+    public function test_legacy_password_pages_redirect_to_login(string $url): void
+    {
+        foreach (['GET', 'HEAD'] as $method) {
+            $this->call($method, $url)
+                ->assertStatus(302)
+                ->assertRedirectToRoute('login')
+                ->assertSessionMissing('url.intended');
+        }
+
+        $this->actingAs(User::factory()->create());
+        foreach (['GET', 'HEAD'] as $method) {
+            $this->call($method, $url)->assertStatus(302)->assertRedirectToRoute('login');
+        }
+    }
+
+    public function test_signed_in_user_can_leave_and_return_to_the_login_page(): void
+    {
+        $this->actingAs(User::factory()->create())->get(route('login'))->assertRedirectToRoute('dashboard');
+        $this->post(route('logout'))->assertRedirect('/');
+        $this->assertGuest();
+        $this->get(route('login'))->assertOk();
+    }
+
+    public function test_password_registration_is_closed(): void
+    {
         $this->post(route('register.store'), [
             'name' => 'Test User',
             'email' => 'test@leasoft.org',
@@ -57,20 +102,36 @@ class PasswordLoginSwitchTest extends TestCase
 
     public function test_password_reset_is_closed(): void
     {
-        $this->get(route('password.request'))->assertNotFound();
-        $this->post(route('password.email'), ['email' => 'test@leasoft.org'])->assertNotFound();
+        Notification::fake();
+        $user = User::factory()->create();
+
+        $this->post(route('password.email'), ['email' => $user->email])->assertNotFound();
         $this->post(route('password.store'), [])->assertNotFound();
+        Notification::assertNothingSent();
     }
 
     public function test_password_settings_and_account_deletion_are_closed(): void
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->get(route('password.edit'))->assertNotFound();
-        $this->actingAs($user)->put(route('password.update'), [])->assertNotFound();
-        $this->actingAs($user)->delete(route('profile.destroy'), ['password' => 'password'])->assertNotFound();
+        $this->actingAs($user)->put(route('password.update'), [
+            'current_password' => 'password',
+            'password' => 'new-password',
+            'password_confirmation' => 'new-password',
+        ])->assertNotFound();
+        $this->delete(route('profile.destroy'), ['password' => 'password'])->assertNotFound();
 
-        $this->assertNotNull($user->fresh());
+        $this->assertSame($user->password, $user->fresh()?->password);
+    }
+
+    public function test_password_confirmation_and_status_are_closed(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->post(route('password.confirm.store'), ['password' => 'password'])
+            ->assertNotFound()
+            ->assertSessionMissing('auth.password_confirmed_at');
+        $this->get(route('password.confirmation'))->assertNotFound();
     }
 
     public function test_logout_everyone_clears_sessions_and_remember_me_tokens(): void
