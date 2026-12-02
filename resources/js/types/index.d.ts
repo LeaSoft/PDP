@@ -38,6 +38,7 @@ export interface User {
     super_admin?: boolean;
     pro_level_key: string | null;
     current_level_key: string | null;
+    tour_seen_at?: string | null;
     created_at: string;
     updated_at: string;
 }

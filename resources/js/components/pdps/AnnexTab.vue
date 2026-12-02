@@ -22,7 +22,7 @@ const emit = defineEmits<{
     <h3 class="mb-3 text-lg font-semibold">{{ selectedPdp.title }}</h3>
     <div v-if="(annex?.skills || []).length" class="grid grid-cols-1 gap-4 md:grid-cols-4">
       <!-- Sidebar: skills list -->
-      <div class="md:col-span-1 border rounded-md p-2 max-h-[60vh] overflow-auto">
+      <div data-tour="annex-skills" class="md:col-span-1 border rounded-md p-2 max-h-[60vh] overflow-auto">
         <h3 class="mb-2 text-xs font-semibold text-muted-foreground">Skills</h3>
         <ul class="space-y-1 text-sm">
           <li v-for="s in (annex?.skills || [])" :key="s.id">
@@ -32,13 +32,13 @@ const emit = defineEmits<{
       </div>
       <!-- Document body -->
       <div class="md:col-span-3 space-y-6">
-        <div v-for="s in (annex?.skills || [])" :key="s.id" :id="'skill-' + s.id" class="rounded-md border">
+        <div v-for="(s, si) in (annex?.skills || [])" :key="s.id" :id="'skill-' + s.id" class="rounded-md border">
           <div class="border-b bg-muted/50 px-3 py-2">
             <h4 class="font-semibold">{{ s.skill }}</h4>
             <div class="text-xs text-muted-foreground">{{ s.description }}</div>
           </div>
           <div class="p-3 space-y-4">
-            <div v-for="c in s.criteria" :key="c.index">
+            <div v-for="(c, ci) in s.criteria" :key="c.index" :data-tour="si === 0 && ci === 0 ? 'annex-criterion' : undefined">
               <div class="flex items-start justify-between gap-2">
                 <div class="font-medium">• {{ c.text }}</div>
                 <button

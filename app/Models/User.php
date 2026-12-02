@@ -54,6 +54,8 @@ class User extends Authenticatable
             'is_moderator' => 'boolean',
             // Whether the user is a global super admin
             'super_admin' => 'boolean',
+            // When the user finished or dismissed the product tour ("do not offer again")
+            'tour_seen_at' => 'datetime',
         ];
     }
 

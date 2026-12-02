@@ -52,6 +52,7 @@ function statusBadge(status: string) {
 
 <template>
     <div
+        data-tour="pdp-lists"
         class="rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
     >
         <!-- My PDPs section -->
@@ -75,6 +76,7 @@ function statusBadge(status: string) {
             </div>
             <button
                 v-if="activeTab !== 'Annex'"
+                data-tour="add-pdp"
                 class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-sm hover:opacity-90"
                 @click="emit('openCreatePdp')"
             >
@@ -86,8 +88,9 @@ function statusBadge(status: string) {
         <div v-if="!collapseOwned">
             <div v-if="hasPdps" class="space-y-2">
                 <button
-                    v-for="p in pdps"
+                    v-for="(p, i) in pdps"
                     :key="p.id"
+                    :data-tour="i === 0 ? 'pdp-card' : undefined"
                     class="group relative w-full overflow-hidden rounded-lg border pl-4 pr-3 py-3 text-left text-sm transition hover:bg-muted/50"
                     :class="
                         selectedPdpId === p.id
@@ -180,8 +183,9 @@ function statusBadge(status: string) {
             <div v-if="!collapseShared">
                 <div v-if="hasSharedPdps" class="space-y-2">
                     <button
-                        v-for="p in sharedPdps"
+                        v-for="(p, i) in sharedPdps"
                         :key="'s-' + p.id"
+                        :data-tour="!hasPdps && i === 0 ? 'pdp-card' : undefined"
                         class="group relative w-full overflow-hidden rounded-lg border pl-4 pr-3 py-3 text-left text-sm transition hover:bg-muted/50"
                         :class="
                             selectedPdpId === p.id

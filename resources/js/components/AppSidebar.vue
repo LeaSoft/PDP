@@ -14,10 +14,12 @@ import {
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import { fetchJson } from '@/lib/csrf';
 import { dashboard } from '@/routes';
+import { useTour } from '@/tour/useTour';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 import {
     BookOpen,
+    Compass,
     FileText,
     GraduationCap,
     Layers,
@@ -46,6 +48,7 @@ function writeCuratorStatusCache(value: boolean) {
     }
 }
 
+const { start: startTour } = useTour();
 const isCurator = ref(readCuratorStatusCache());
 const page = usePage<{
     auth: { user: { super_admin?: boolean; is_moderator?: boolean } | null };
@@ -167,6 +170,18 @@ onMounted(() => {
         </SidebarContent>
 
         <SidebarFooter>
+            <SidebarMenu>
+                <SidebarMenuItem>
+                    <SidebarMenuButton
+                        class="text-neutral-600 hover:text-neutral-800 dark:text-neutral-300 dark:hover:text-neutral-100"
+                        data-tour="tour-button"
+                        @click="startTour()"
+                    >
+                        <Compass />
+                        <span>Product tour</span>
+                    </SidebarMenuButton>
+                </SidebarMenuItem>
+            </SidebarMenu>
             <NavFooter :items="footerNavItems" />
             <NavUser />
         </SidebarFooter>

@@ -179,6 +179,7 @@ function onEmailInput(v: string) {
             v-if="selectedPdpIsOwner"
             class="relative mb-4 min-h-[80px]"
             id="pdp-share"
+            data-tour="pdp-share"
         >
             <div ref="pickerRef" class="relative">
                 <div class="flex flex-wrap gap-2">
@@ -312,7 +313,7 @@ function onEmailInput(v: string) {
                     </thead>
                     <tbody>
                         <tr
-                            v-for="s in skills"
+                            v-for="(s, si) in skills"
                             :key="s.id"
                             class="border-b align-top"
                         >
@@ -326,7 +327,10 @@ function onEmailInput(v: string) {
                             >
                                 {{ s.description }}
                             </td>
-                            <td class="px-2 py-2 sm:px-3 sm:py-3">
+                            <td
+                                class="px-2 py-2 sm:px-3 sm:py-3"
+                                :data-tour="si === 0 ? 'win-criteria' : undefined"
+                            >
                                 <div
                                     v-if="parseCriteriaItems(s.criteria).length"
                                     class="flex flex-col gap-1.5"
@@ -431,7 +435,10 @@ function onEmailInput(v: string) {
                             <td class="px-2 py-2 sm:px-3 sm:py-3">
                                 {{ s.priority }}
                             </td>
-                            <td class="px-2 py-2 sm:px-3 sm:py-3">
+                            <td
+                                class="px-2 py-2 sm:px-3 sm:py-3"
+                                :data-tour="si === 0 ? 'eta-status' : undefined"
+                            >
                                 {{ s.eta }}
                             </td>
                             <td class="px-2 py-2 sm:px-3 sm:py-3">
@@ -469,7 +476,7 @@ function onEmailInput(v: string) {
             <!-- Mobile: cards view -->
             <div class="space-y-3 lg:hidden">
                 <article
-                    v-for="s in skills"
+                    v-for="(s, si) in skills"
                     :key="s.id"
                     class="rounded-lg border bg-background p-3 shadow-sm"
                 >
@@ -492,6 +499,7 @@ function onEmailInput(v: string) {
                     <div
                         v-if="parseCriteriaItems(s.criteria).length"
                         class="mt-2 space-y-1.5"
+                        :data-tour="si === 0 ? 'win-criteria' : undefined"
                     >
                         <div class="text-xs text-muted-foreground">
                             Win criteria
@@ -559,7 +567,10 @@ function onEmailInput(v: string) {
                     <footer
                         class="mt-3 flex flex-wrap items-center justify-between gap-2"
                     >
-                        <div class="text-xs text-muted-foreground">
+                        <div
+                            class="text-xs text-muted-foreground"
+                            :data-tour="si === 0 ? 'eta-status' : undefined"
+                        >
                             Prio:
                             <span class="font-medium">{{ s.priority }}</span
                             ><span v-if="s.eta"> · ETA: {{ s.eta }}</span>
