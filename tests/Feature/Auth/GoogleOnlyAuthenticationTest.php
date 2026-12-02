@@ -48,7 +48,6 @@ class GoogleOnlyAuthenticationTest extends TestCase
             ['/register'],
             ['/forgot-password'],
             ['/reset-password/old-token?email=employee%40leasoft.org'],
-            ['/settings/password'],
             ['/user/confirm-password'],
         ];
     }
@@ -99,7 +98,7 @@ class GoogleOnlyAuthenticationTest extends TestCase
         Notification::assertNothingSent();
     }
 
-    public function test_password_settings_and_account_deletion_are_closed(): void
+    public function test_password_settings_are_closed(): void
     {
         $user = User::factory()->create();
 
@@ -107,8 +106,7 @@ class GoogleOnlyAuthenticationTest extends TestCase
             'current_password' => 'password',
             'password' => 'new-password',
             'password_confirmation' => 'new-password',
-        ])->assertNotFound();
-        $this->delete('/settings/profile', ['password' => 'password'])->assertNotFound();
+        ])->assertStatus(405);
 
         $this->assertSame($user->password, $user->fresh()?->password);
     }

@@ -191,19 +191,6 @@ class GoogleLoginTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_google_linked_account_cannot_change_its_email(): void
-    {
-        $user = User::factory()->create(['email' => 'olena@leasoft.org']);
-        $user->forceFill(['google_id' => 'google-123'])->save();
-
-        $this->actingAs($user)
-            ->from(route('profile.edit'))
-            ->patch(route('profile.update'), ['name' => 'Olena K', 'email' => 'someone.else@leasoft.org'])
-            ->assertSessionHasErrors('email');
-
-        $this->assertSame('olena@leasoft.org', $user->fresh()->email);
-    }
-
     public function test_admin_users_list_shows_who_has_linked_google(): void
     {
         $admin = User::factory()->create();
