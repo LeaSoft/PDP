@@ -4,7 +4,7 @@ import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import { fetchJson } from '@/lib/csrf';
 import type { AppPageProps } from '@/types';
-import { router, usePage } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, watch } from 'vue';
 
 type Row = {
@@ -171,6 +171,7 @@ onMounted(() => {
 </script>
 
 <template>
+    <Head title="Admin · Users" />
     <AdminLayout>
         <div class="mb-4 flex items-center justify-between">
             <h1 class="text-lg font-semibold">Users</h1>

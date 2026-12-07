@@ -39,7 +39,7 @@ const page = usePage();
                 <!-- Badge over icon (only collapsed sidebar) -->
                 <span
                     v-if="item.badge && item.badge > 0"
-                    class="pointer-events-none absolute top-0 right-0 z-10 hidden translate-x-1/4 -translate-y-1/4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] leading-tight font-bold text-white group-data-[collapsible=icon]:flex"
+                    class="pointer-events-none absolute top-0 right-0 z-10 hidden translate-x-1/4 -translate-y-1/4 items-center justify-center rounded-full bg-amber-700 px-1 text-[10px] leading-tight font-bold text-white group-data-[collapsible=icon]:flex"
                     style="min-width: 1.125rem; height: 1.125rem"
                 >
                     {{ item.badge > 9 ? '9+' : item.badge }}
@@ -48,7 +48,7 @@ const page = usePage();
                 <!-- Badge for expanded state -->
                 <SidebarMenuBadge
                     v-if="item.badge && item.badge > 0"
-                    class="rounded-full bg-amber-600 px-1.5 font-semibold text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white"
+                    class="rounded-full bg-amber-700 px-1.5 font-semibold text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white"
                 >
                     {{ item.badge > 9 ? '9+' : item.badge }}
                 </SidebarMenuBadge>

@@ -3,7 +3,7 @@ import AdminTable from '@/components/admin/AdminTable.vue';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import { fetchJson } from '@/lib/csrf';
-import { router } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { onMounted, ref, watch } from 'vue';
 
 type Row = {
@@ -112,6 +112,7 @@ async function nudge(row: Row) {
 </script>
 
 <template>
+    <Head title="Admin · Mentors" />
     <AdminLayout>
         <div class="mb-4 flex items-center justify-between">
             <h1 class="text-lg font-semibold">Mentors</h1>
