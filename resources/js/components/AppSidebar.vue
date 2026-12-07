@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import NavFooter from '@/components/NavFooter.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
 import {
@@ -10,46 +9,28 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    SidebarSeparator,
 } from '@/components/ui/sidebar';
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
-import { fetchJson } from '@/lib/csrf';
+import { urlIsActive } from '@/lib/utils';
 import { dashboard } from '@/routes';
+import { edit as settings } from '@/routes/settings';
 import { useTour } from '@/tour/useTour';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 import {
-    BookOpen,
     Compass,
-    FileText,
     GraduationCap,
     Layers,
     LayoutGrid,
     List,
-    Users,
+    Settings,
+    Shield,
 } from 'lucide-vue-next';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted } from 'vue';
 import AppLogo from './AppLogo.vue';
 
-const CURATOR_STATUS_CACHE_KEY = 'pdp:is_curator';
-
-function readCuratorStatusCache(): boolean {
-    try {
-        return sessionStorage.getItem(CURATOR_STATUS_CACHE_KEY) === '1';
-    } catch {
-        return false;
-    }
-}
-
-function writeCuratorStatusCache(value: boolean) {
-    try {
-        sessionStorage.setItem(CURATOR_STATUS_CACHE_KEY, value ? '1' : '0');
-    } catch {
-        // Ignore storage errors; runtime state still works.
-    }
-}
-
 const { start: startTour } = useTour();
-const isCurator = ref(readCuratorStatusCache());
 const page = usePage<{
     auth: { user: { super_admin?: boolean; is_moderator?: boolean } | null };
 }>();
@@ -66,36 +47,18 @@ const mainNavItems = computed<NavItem[]>(() => {
             icon: LayoutGrid,
         },
         {
+            // Entries waiting for my approval as a mentor; 0 hides the badge
             title: 'PDP List',
             href: '/pdps',
             icon: List,
+            badge: pendingApprovalsCount.value,
         },
         {
-            title: 'Annex List',
-            href: '/pdps?tab=annex',
-            icon: FileText,
+            title: 'Skill Templates',
+            href: '/pdps/templates',
+            icon: Layers,
         },
     ];
-
-    // Core item shown for all users
-    items.push({
-        title: 'Skill List',
-        href: '/pdps/templates',
-        icon: Layers,
-    });
-
-    // Add "Mentees List" for curators after all core items
-    if (isCurator.value) {
-        items.push({
-            title: 'Mentees List',
-            href: '/curator/mentees',
-            icon: Users,
-            badge:
-                pendingApprovalsCount.value > 0
-                    ? pendingApprovalsCount.value
-                    : undefined,
-        });
-    }
 
     if (isModerator.value) {
         items.push({
@@ -105,49 +68,23 @@ const mainNavItems = computed<NavItem[]>(() => {
         });
     }
 
-    // Add Admin only for super admins and keep it last in the list
+    // Admin panel is for super admins only and stays last
     if (isSuperAdmin.value) {
         items.push({
             title: 'Admin panel',
             href: '/admin',
-            icon: LayoutGrid,
+            icon: Shield,
         });
     }
 
     return items;
 });
 
-const footerNavItems: NavItem[] = [
-    {
-        title: 'Documentation',
-        href: 'https://leasoft.atlassian.net/wiki/spaces/LeaOrg/pages/170688519/Personal+Development+Plan+PDP',
-        icon: BookOpen,
-    },
-];
-
-// Check if user is a curator (has shared PDPs)
-async function checkCuratorStatus() {
-    try {
-        const shared = await fetchJson('/pdps.shared.json');
-        const nextIsCurator = Array.isArray(shared) && shared.length > 0;
-        isCurator.value = nextIsCurator;
-        writeCuratorStatusCache(nextIsCurator);
-
-        if (nextIsCurator) {
-            // Load pending approvals count for mentors/curators
-            await loadPendingApprovalsCount();
-        }
-    } catch {
-        // Keep cached/runtime value to avoid nav flicker on transient failures.
-        // If user is already known as curator, try to refresh the badge anyway.
-        if (isCurator.value) {
-            await loadPendingApprovalsCount().catch(() => undefined);
-        }
-    }
-}
+const settingsActive = computed(() => urlIsActive(settings(), page.url));
 
 onMounted(() => {
-    checkCuratorStatus();
+    // Non-mentors get 0, so no separate curator check is needed
+    loadPendingApprovalsCount();
 });
 </script>
 
@@ -156,7 +93,11 @@ onMounted(() => {
         <SidebarHeader>
             <SidebarMenu>
                 <SidebarMenuItem>
-                    <SidebarMenuButton size="lg" as-child>
+                    <SidebarMenuButton
+                        size="lg"
+                        class="h-14 group-data-[collapsible=icon]:h-8!"
+                        as-child
+                    >
                         <Link :href="dashboard()">
                             <AppLogo />
                         </Link>
@@ -173,7 +114,7 @@ onMounted(() => {
             <SidebarMenu>
                 <SidebarMenuItem>
                     <SidebarMenuButton
-                        class="text-neutral-600 hover:text-neutral-800 dark:text-neutral-300 dark:hover:text-neutral-100"
+                        tooltip="Product tour"
                         data-tour="tour-button"
                         @click="startTour()"
                     >
@@ -181,8 +122,20 @@ onMounted(() => {
                         <span>Product tour</span>
                     </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                    <SidebarMenuButton
+                        as-child
+                        tooltip="Settings"
+                        :is-active="settingsActive"
+                    >
+                        <Link :href="settings()">
+                            <Settings />
+                            <span>Settings</span>
+                        </Link>
+                    </SidebarMenuButton>
+                </SidebarMenuItem>
             </SidebarMenu>
-            <NavFooter :items="footerNavItems" />
+            <SidebarSeparator class="mx-0" />
             <NavUser />
         </SidebarFooter>
     </Sidebar>

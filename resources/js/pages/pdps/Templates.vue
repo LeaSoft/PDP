@@ -27,7 +27,7 @@ const isModerator = computed(() =>
 );
 
 const breadcrumbs = computed(() => [
-    { title: 'Skill List', href: '/pdps/templates' },
+    { title: 'Skill Templates', href: '/pdps/templates' },
 ]);
 
 // Modal state
@@ -88,11 +88,11 @@ onMounted(loadTemplates);
 </script>
 
 <template>
-    <Head title="Skill List" />
+    <Head title="Skill Templates" />
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex flex-col gap-6 rounded-xl p-6">
             <Heading
-                title="Skill List"
+                title="Skill Templates"
                 description="Skill template catalogue. Add the necessary skills to your PDP, edit or delete templates."
             />
 
@@ -100,7 +100,7 @@ onMounted(loadTemplates);
                 class="rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
             >
                 <div class="mb-5 flex items-center justify-between">
-                    <h2 class="text-base font-semibold">Skill List</h2>
+                    <h2 class="text-base font-semibold">Skill Templates</h2>
                     <button
                         v-if="isModerator"
                         class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-sm hover:opacity-90"

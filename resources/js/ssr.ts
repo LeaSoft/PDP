@@ -4,14 +4,15 @@ import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createSSRApp, DefineComponent, h } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
-const appName = import.meta.env.VITE_APP_NAME || 'PDP Tracker';
+// Product name in the browser tab, e.g. "PDP List · PDP Tracker"
+const appName = 'PDP Tracker';
 
 createServer(
     (page) =>
         createInertiaApp({
             page,
             render: renderToString,
-            title: (title) => (title ? title : appName),
+            title: (title) => (title ? `${title} · ${appName}` : appName),
             resolve: (name) =>
                 resolvePageComponent(
                     `./pages/${name}.vue`,
