@@ -74,6 +74,14 @@ const ownerModel = computed<PickedUser[]>({
             );
     },
 });
+// The owner is listed in the mentors dropdown as "PDP owner" (not selectable)
+const mentorsOwnerId = computed<number | null>(() =>
+    props.isDraft
+        ? (localForm.draft_owner?.id ?? null)
+        : props.owner.isMe
+          ? (props.me?.id ?? null)
+          : null,
+);
 const draftOwnerIsMe = computed(
     () => !!localForm.draft_owner && localForm.draft_owner.id === props.me?.id,
 );
@@ -319,16 +327,8 @@ function doDelete() {
                             <MentorsPicker
                                 v-model="localForm.mentors as PickedUser[]"
                                 input-id="pdp-mentors"
-                                :me="
-                                    props.isDraft && !draftOwnerIsMe
-                                        ? props.me
-                                        : null
-                                "
-                                :exclude-ids="
-                                    localForm.draft_owner
-                                        ? [localForm.draft_owner.id]
-                                        : []
-                                "
+                                :me="props.me"
+                                :owner-id="mentorsOwnerId"
                                 :search="props.searchUsers"
                                 :invalid="!!mentorsError"
                                 :disabled="busy || !mentorsEditable"

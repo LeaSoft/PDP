@@ -32,7 +32,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+    <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" data-confirm-dialog>
       <div class="w-full max-w-sm rounded-xl border border-border bg-background p-4 shadow-xl">
         <div class="mb-2 text-sm">{{ message }}</div>
         <div class="mt-4 flex justify-end gap-2">

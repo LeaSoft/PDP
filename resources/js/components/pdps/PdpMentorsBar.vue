@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import PersonOption from '@/components/common/PersonOption.vue';
 import { Share2, UserPlus, X } from 'lucide-vue-next';
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 
-type Curator = { id: number; name?: string; email: string };
+type Curator = {
+    id: number;
+    name?: string;
+    email: string;
+    level?: string | null;
+};
 
 // Row above the PDP tabs: "Mentors: <chips>", Assign mentor and Share PDP (owner only).
 const props = defineProps<{
@@ -14,13 +20,28 @@ const props = defineProps<{
     readOnly?: boolean;
     /** A draft isn't shared before it is published. */
     hideShare?: boolean;
+    /** You: listed first as "(you)" in "Assign mentor", left out of "Share PDP". */
+    meId?: number | null;
+    /** The PDP owner: marked "PDP owner" in "Assign mentor", not selectable. */
+    ownerId?: number | null;
 }>();
+
+// What the open picker lists: sharing with yourself makes no sense
+const options = computed(() =>
+    picker.value === 'share'
+        ? props.userOptions.filter((u) => u.id !== props.meId)
+        : props.userOptions,
+);
+const isMentor = (u: Curator) => props.curators.some((c) => c.id === u.id);
+const isOwner = (u: Curator) => props.ownerId != null && u.id === props.ownerId;
 
 const emit = defineEmits<{
     (e: 'assignCurator', u: Curator): void;
     (e: 'shareToUser', u: Curator): void;
     (e: 'removeCurator', c: Curator): void;
     (e: 'update:curatorEmail', val: string): void;
+    /** A picker opened: load the people list. */
+    (e: 'open'): void;
 }>();
 
 // "Assign mentor" / "Share PDP" each open a user search; picking a user runs the action
@@ -35,6 +56,7 @@ async function openPicker(kind: 'assign' | 'share') {
     }
     picker.value = kind;
     emit('update:curatorEmail', '');
+    emit('open');
     await nextTick();
     searchInput.value?.focus();
 }
@@ -43,12 +65,20 @@ async function openPicker(kind: 'assign' | 'share') {
 // the search is debounced, so right after typing the list is still the old one.
 function pickFirst() {
     if (props.optionsReady === false) return;
-    const first = props.userOptions[0];
+    const first = options.value.find(
+        (u) => picker.value === 'share' || (!isOwner(u) && !isMentor(u)),
+    );
     if (first) pick(first);
 }
 
+// "Assign mentor" stays open to add several; a picked mentor is removed on a second click
 function pick(u: Curator) {
-    if (picker.value === 'assign') emit('assignCurator', u);
+    if (picker.value === 'assign') {
+        if (isOwner(u)) return;
+        if (isMentor(u)) emit('removeCurator', u);
+        else emit('assignCurator', u);
+        return;
+    }
     if (picker.value === 'share') emit('shareToUser', u);
     picker.value = null;
 }
@@ -57,6 +87,9 @@ function pick(u: Curator) {
 function onDocClick(e: MouseEvent) {
     const el = pickerRef.value;
     const target = e.target as Node | null;
+    // The confirm for removing a mentor is not "outside": the picker stays open
+    if (target instanceof Element && target.closest('[data-confirm-dialog]'))
+        return;
     if (el && target && !el.contains(target)) picker.value = null;
 }
 onMounted(() => document.addEventListener('click', onDocClick));
@@ -120,12 +153,12 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
 
         <div
             v-if="picker"
-            class="absolute top-full left-0 z-50 mt-1 w-full rounded-md border bg-background p-2 shadow sm:w-[22rem]"
+            class="absolute top-full left-0 z-50 mt-1 w-full rounded-md border bg-background p-2 shadow-md sm:w-[26rem]"
         >
             <div class="mb-1 text-xs text-muted-foreground">
                 {{
                     picker === 'assign'
-                        ? 'Choose a mentor for this PDP'
+                        ? 'Choose mentors for this PDP. You can add several.'
                         : 'Choose who gets a copy of this PDP'
                 }}
             </div>
@@ -149,23 +182,31 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                 @keydown.esc.prevent="picker = null"
                 @keydown.enter.prevent="pickFirst"
             />
-            <ul class="mt-1 max-h-56 overflow-auto">
-                <li v-for="u in userOptions" :key="u.id">
-                    <button
-                        type="button"
-                        class="flex w-full items-center justify-between rounded px-2 py-1 text-left text-sm hover:bg-muted"
-                        @click="pick(u)"
-                    >
-                        <span class="font-medium">{{ u.name || u.email }}</span>
-                        <span
-                            v-if="u.name"
-                            class="ml-2 text-xs text-muted-foreground"
-                            >{{ u.email }}</span
-                        >
-                    </button>
+            <ul class="mt-1 max-h-64 overflow-auto" role="listbox">
+                <li v-for="u in options" :key="u.id" role="presentation">
+                    <PersonOption
+                        :user="u"
+                        :is-me="u.id === props.meId"
+                        :selected="picker === 'assign' && isMentor(u)"
+                        :disabled="picker === 'assign' && isOwner(u)"
+                        :note="
+                            picker === 'assign' && isOwner(u)
+                                ? 'PDP owner'
+                                : undefined
+                        "
+                        @pick="pick(u)"
+                    />
                 </li>
                 <li
-                    v-if="!userOptions.length"
+                    v-if="props.userOptions.length >= 100"
+                    role="presentation"
+                    class="px-2 py-1 text-xs text-muted-foreground"
+                >
+                    Showing the first 100 people. Type a name to find others.
+                </li>
+                <li
+                    v-if="!options.length"
+                    role="presentation"
                     class="px-2 py-1 text-xs text-muted-foreground"
                 >
                     {{ optionsReady === false ? 'Searching…' : 'No matches' }}

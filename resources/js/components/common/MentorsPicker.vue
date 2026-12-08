@@ -1,11 +1,18 @@
 <script setup lang="ts">
 // Select of users: chips (initials + name + ×) and a dropdown with search.
 // Several people by default; `single` keeps one (picking another replaces it).
+import PersonOption from '@/components/common/PersonOption.vue';
 import { initials } from '@/utils/initials';
 import { ChevronDown, X } from 'lucide-vue-next';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-export type PickedUser = { id: number; name?: string; email: string };
+export type PickedUser = {
+    id: number;
+    name?: string;
+    email: string;
+    /** Professional level title, e.g. "Senior" (from the user search). */
+    level?: string | null;
+};
 
 const props = defineProps<{
     modelValue: PickedUser[];
@@ -16,10 +23,12 @@ const props = defineProps<{
     inputId?: string;
     placeholder?: string;
     single?: boolean;
-    /** The current user: the search leaves them out, so they are offered as "you". */
+    /** The current user, listed first as "you" (taken from the search when it returns them). */
     me?: PickedUser | null;
-    /** Users not offered (e.g. the owner in the mentors list). */
+    /** Users not offered at all. */
     excludeIds?: number[];
+    /** The PDP owner: listed but not selectable, marked "PDP owner" (mentors list). */
+    ownerId?: number | null;
     /** Label for aria and the chip remove button, e.g. "mentor". */
     noun?: string;
 }>();
@@ -38,21 +47,25 @@ let timer: number | null = null;
 let seq = 0;
 function runSearch() {
     if (timer) clearTimeout(timer);
+    // Until the debounced search answers, the list is for the old text: Enter waits
+    loading.value = true;
     timer = window.setTimeout(async () => {
         const my = ++seq;
-        loading.value = true;
         try {
             const q = query.value.trim();
             const found = await props.search(q);
             const me = props.me;
+            // You first: the search's own row (it has your level), else the given one
+            const meRow = me ? (found.find((u) => u.id === me.id) ?? me) : null;
             const meMatches =
-                me &&
-                (!q ||
-                    `${me.name ?? ''} ${me.email} you`
+                meRow &&
+                (found.some((u) => u.id === meRow.id) ||
+                    !q ||
+                    `${meRow.name ?? ''} ${meRow.email} you`
                         .toLowerCase()
                         .includes(q.toLowerCase()));
             const list = [
-                ...(meMatches ? [me] : []),
+                ...(meMatches ? [meRow] : []),
                 ...found.filter((u) => u.id !== me?.id),
             ].filter((u) => !(props.excludeIds ?? []).includes(u.id));
             if (my === seq) results.value = list;
@@ -64,6 +77,9 @@ function runSearch() {
     }, 200);
 }
 watch(query, runSearch);
+
+// The search returns at most this many people (see the users search endpoint)
+const SEARCH_LIMIT = 100;
 
 async function toggle() {
     if (props.disabled) return;
@@ -79,6 +95,7 @@ async function toggle() {
 const isPicked = (u: PickedUser) => props.modelValue.some((x) => x.id === u.id);
 
 function pick(u: PickedUser) {
+    if (isOwner(u)) return;
     if (props.single) {
         emit('update:modelValue', [u]);
         closeAndFocus();
@@ -102,11 +119,13 @@ function remove(u: PickedUser) {
 
 function pickFirst() {
     if (loading.value) return;
-    const first = results.value.find((u) => !isPicked(u));
+    const first = results.value.find((u) => !isPicked(u) && !isOwner(u));
     if (first) pick(first);
 }
 
 const isMe = (u: PickedUser) => !!props.me && u.id === props.me.id;
+const isOwner = (u: PickedUser) =>
+    !props.single && props.ownerId != null && u.id === props.ownerId;
 
 function closeAndFocus() {
     open.value = false;
@@ -206,43 +225,28 @@ onBeforeUnmount(() => {
                 spellcheck="false"
                 @keydown.enter.prevent="pickFirst"
             />
-            <ul class="mt-1 max-h-56 overflow-auto">
-                <li v-for="u in results" :key="u.id">
-                    <button
-                        type="button"
-                        class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
-                        :aria-pressed="isPicked(u)"
-                        @click="pick(u)"
-                    >
-                        <span
-                            class="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-[10px] font-semibold"
-                            aria-hidden="true"
-                            >{{ initials(u) }}</span
-                        >
-                        <span class="min-w-0 flex-1 truncate">
-                            <span class="font-medium">{{
-                                u.name || u.email
-                            }}</span>
-                            <small
-                                v-if="isMe(u)"
-                                class="ml-1 text-xs text-muted-foreground"
-                                >(you)</small
-                            >
-                            <span
-                                v-if="u.name"
-                                class="ml-2 text-xs text-muted-foreground"
-                                >{{ u.email }}</span
-                            >
-                        </span>
-                        <span
-                            v-if="isPicked(u)"
-                            class="text-xs text-muted-foreground"
-                            >{{ props.single ? 'Selected' : 'Added' }}</span
-                        >
-                    </button>
+            <ul class="mt-1 max-h-64 overflow-auto" role="listbox">
+                <li v-for="u in results" :key="u.id" role="presentation">
+                    <PersonOption
+                        :user="u"
+                        :is-me="isMe(u)"
+                        :selected="isPicked(u)"
+                        :disabled="isOwner(u)"
+                        :note="isOwner(u) ? 'PDP owner' : undefined"
+                        @pick="pick(u)"
+                    />
+                </li>
+                <li
+                    v-if="results.length >= SEARCH_LIMIT"
+                    role="presentation"
+                    class="px-2 py-1 text-xs text-muted-foreground"
+                >
+                    Showing the first {{ SEARCH_LIMIT }} people. Type a name to
+                    find others.
                 </li>
                 <li
                     v-if="!results.length"
+                    role="presentation"
                     class="px-2 py-1 text-xs text-muted-foreground"
                 >
                     {{ loading ? 'Searching…' : 'No matches' }}
