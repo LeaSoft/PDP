@@ -1,18 +1,41 @@
 <script setup lang="ts">
+import DiscardChangesDialog from '@/components/common/DiscardChangesDialog.vue';
+import MentorsPicker, {
+    type PickedUser,
+} from '@/components/common/MentorsPicker.vue';
+import SavingLabel from '@/components/common/SavingLabel.vue';
 import {
     Dialog,
     DialogHeader,
     DialogScrollContent,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { useDiscardGuard } from '@/composables/useDiscardGuard';
 import type { Pdp, TemplateOption } from '@/pages/pdps/Index.vue';
-import { reactive, ref, watch } from 'vue';
+import { etaDeadline } from '@/utils/eta';
+import { initials } from '@/utils/initials';
+import { Trash2 } from 'lucide-vue-next';
+import { computed, reactive, ref, watch } from 'vue';
+
+const TITLE_MAX = 255;
+// Same limit as the server (PdpController: description max:20000)
+const DESC_MAX = 20000;
 
 const props = defineProps<{
     open: boolean;
+    saving?: boolean;
     form: Pdp;
     editingId: number | null;
     templateOptions: TemplateOption[];
+    /** Who the PDP is for (read-only field). */
+    owner: { name: string; email?: string; isMe: boolean };
+    /** Only the owner can change mentors; for others the field is read-only. */
+    canEditMentors: boolean;
+    /** The PDP's current mentors: loading → picker and Save wait; error → mentors are left as they are. */
+    mentorsState: 'loading' | 'ready' | 'error';
+    /** Delete request is running. */
+    deleting?: boolean;
+    searchUsers: (q: string) => Promise<PickedUser[]>;
 }>();
 const emit = defineEmits<{
     (e: 'update:open', v: boolean): void;
@@ -28,9 +51,77 @@ const localForm = reactive<Pdp>({
     eta: '',
     status: 'Planned',
     template_keys: [],
+    mentors: [],
 });
 
 const confirmingDelete = ref(false);
+const submitted = ref(false);
+// The ETA is sent only if the user changed it: an untouched one keeps its stored text
+const etaTouched = ref(false);
+// Mentors the modal showed once they were loaded; changes are compared with them
+const mentorsBaseline = ref<number[]>([]);
+
+const mentorIds = (list?: { id: number }[]) =>
+    (list ?? []).map((m) => m.id).sort((a, b) => a - b);
+
+const mentorsEditable = computed(
+    () => props.canEditMentors && props.mentorsState === 'ready',
+);
+const busy = computed(() => !!props.saving || !!props.deleting);
+// Old free-text ETA ("end of summer") that the calendar can't show
+const etaLegacyText = computed(() => {
+    const raw = String(props.form.eta ?? '').trim();
+    return raw && !toIsoDate(raw) && !etaTouched.value ? raw : '';
+});
+
+function toIsoDate(eta?: string | null): string {
+    const d = etaDeadline(eta);
+    if (!d) return '';
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+const guard = useDiscardGuard({
+    open: () => props.open,
+    snapshot: () => ({
+        ...localForm,
+        mentors: undefined,
+        mentorsChanged:
+            JSON.stringify(mentorIds(localForm.mentors)) !==
+            JSON.stringify(mentorsBaseline.value),
+    }),
+    saving: () => busy.value,
+    close: () => emit('update:open', false),
+});
+
+// Done is set with "Close PDP"; it is listed only for a PDP that already has it
+const statusOptions = computed(() =>
+    props.form.status === 'Done'
+        ? ['Planned', 'In Progress', 'Blocked', 'Done']
+        : ['Planned', 'In Progress', 'Blocked'],
+);
+
+const titleError = computed(() => {
+    if (!submitted.value) return '';
+    if (!localForm.title.trim()) return 'Enter the plan name';
+    if (localForm.title.length > TITLE_MAX)
+        return `The plan name must not be greater than ${TITLE_MAX} characters`;
+    return '';
+});
+const mentorsError = computed(() =>
+    submitted.value &&
+    mentorsEditable.value &&
+    !(localForm.mentors ?? []).length
+        ? 'Add at least one mentor'
+        : '',
+);
+
+const mentorsHint = computed(() =>
+    props.owner.isMe
+        ? 'They approve your progress entries. You can add several mentors.'
+        : 'They approve progress entries. You can add several mentors.',
+);
 
 watch(
     () => props.open,
@@ -40,28 +131,61 @@ watch(
             localForm.template_keys = Array.isArray(props.form.template_keys)
                 ? [...props.form.template_keys]
                 : [];
+            localForm.mentors = [...(props.form.mentors ?? [])];
+            mentorsBaseline.value = mentorIds(localForm.mentors);
+            localForm.eta = toIsoDate(props.form.eta);
+            etaTouched.value = false;
+            submitted.value = false;
+            guard.markClean();
         } else {
             confirmingDelete.value = false;
         }
     },
 );
 
-function close() {
-    emit('update:open', false);
+// Mentors arrive after the modal opens. The picker is disabled until then, so
+// the loaded list replaces the empty one and becomes the baseline; other edits
+// made meanwhile stay (and stay "unsaved").
+watch(
+    () => props.form.mentors,
+    (list) => {
+        if (!props.open) return;
+        localForm.mentors = [...(list ?? [])];
+        mentorsBaseline.value = mentorIds(localForm.mentors);
+    },
+);
+
+function clearLegacyEta() {
+    etaTouched.value = true;
+    localForm.eta = '';
 }
+
 function save() {
-    emit('save', { ...localForm });
+    if (
+        busy.value ||
+        (props.canEditMentors && props.mentorsState === 'loading')
+    )
+        return;
+    submitted.value = true;
+    if (titleError.value || mentorsError.value) return;
+    const eta = etaTouched.value ? localForm.eta : (props.form.eta ?? '');
+    emit('save', {
+        ...localForm,
+        title: localForm.title.trim(),
+        eta,
+        mentors: [...(localForm.mentors ?? [])],
+    });
 }
 function doDelete() {
-    if (!props.editingId) return;
+    if (!props.editingId || busy.value) return;
     confirmingDelete.value = false;
     emit('confirm-delete', props.editingId);
 }
 </script>
 
 <template>
-    <Dialog :open="props.open" @update:open="$emit('update:open', $event)">
-        <DialogScrollContent class="sm:max-w-lg gap-0 p-0">
+    <Dialog :open="props.open" @update:open="guard.onOpenChange">
+        <DialogScrollContent class="gap-0 p-0 sm:max-w-2xl">
             <div
                 class="sticky top-0 z-10 border-b bg-background px-6 py-4 pr-14 sm:rounded-t-lg"
             >
@@ -73,72 +197,222 @@ function doDelete() {
             </div>
 
             <div class="px-6 py-4">
-                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div class="grid grid-cols-1 gap-x-4 gap-y-4 md:grid-cols-2">
                     <div>
-                        <label class="mb-1 block text-xs font-medium"
-                            >PDP Title</label
+                        <div class="mb-1.5 block text-sm font-semibold">
+                            PDP for
+                        </div>
+                        <div
+                            class="flex min-h-[42px] items-center gap-2 rounded-md bg-muted px-3 text-sm"
+                            :title="props.owner.email"
                         >
+                            <span
+                                class="grid size-6 shrink-0 place-items-center rounded-full border bg-background text-[10px] font-semibold"
+                                aria-hidden="true"
+                                >{{ initials(props.owner) }}</span
+                            >
+                            <span class="truncate">{{ props.owner.name }}</span>
+                            <small
+                                v-if="props.owner.isMe"
+                                class="text-xs text-muted-foreground"
+                                >(you)</small
+                            >
+                        </div>
+                    </div>
+                    <div>
+                        <label
+                            for="pdp-mentors"
+                            class="mb-1.5 block text-sm font-semibold"
+                        >
+                            Mentors
+                            <span
+                                v-if="props.canEditMentors"
+                                class="text-destructive"
+                                aria-hidden="true"
+                                >*</span
+                            >
+                        </label>
+                        <template v-if="props.canEditMentors">
+                            <MentorsPicker
+                                v-model="localForm.mentors as PickedUser[]"
+                                input-id="pdp-mentors"
+                                :search="props.searchUsers"
+                                :invalid="!!mentorsError"
+                                :disabled="busy || !mentorsEditable"
+                                :placeholder="
+                                    props.mentorsState === 'loading'
+                                        ? 'Loading mentors…'
+                                        : undefined
+                                "
+                            />
+                            <p
+                                v-if="props.mentorsState === 'error'"
+                                class="mt-1 text-xs text-destructive"
+                            >
+                                Couldn’t load the mentors. They stay as they
+                                are; reopen the PDP to change them.
+                            </p>
+                            <p
+                                v-else-if="mentorsError"
+                                class="mt-1 text-xs text-destructive"
+                            >
+                                {{ mentorsError }}
+                            </p>
+                            <p
+                                v-else
+                                class="mt-1 text-xs text-muted-foreground"
+                            >
+                                {{ mentorsHint }}
+                            </p>
+                        </template>
+                        <p
+                            v-else
+                            class="flex min-h-[42px] items-center text-xs text-muted-foreground"
+                        >
+                            Only the person the PDP is for can change mentors.
+                        </p>
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label
+                            for="pdp-title"
+                            class="mb-1.5 block text-sm font-semibold"
+                        >
+                            Plan name
+                            <span class="text-destructive" aria-hidden="true"
+                                >*</span
+                            >
+                        </label>
                         <input
+                            id="pdp-title"
                             v-model="localForm.title"
                             type="text"
+                            :maxlength="TITLE_MAX"
                             class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
-                            placeholder="e.g. Promotion to Senior"
+                            :class="titleError ? 'border-destructive' : ''"
+                            :aria-invalid="!!titleError || undefined"
+                            placeholder="e.g. Strong Junior QA/QC Engineer PDP"
                         />
+                        <div class="mt-1 flex justify-between gap-2 text-xs">
+                            <span class="text-destructive">{{
+                                titleError
+                            }}</span>
+                            <span class="text-muted-foreground tabular-nums"
+                                >{{ localForm.title.length }} /
+                                {{ TITLE_MAX }}</span
+                            >
+                        </div>
                     </div>
-                    <div>
-                        <label class="mb-1 block text-xs font-medium"
-                            >Prio</label
-                        >
-                        <select
-                            v-model="localForm.priority"
-                            class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
-                        >
-                            <option>Low</option>
-                            <option>Medium</option>
-                            <option>High</option>
-                        </select>
+
+                    <div
+                        class="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-3 md:col-span-2"
+                    >
+                        <div>
+                            <label
+                                for="pdp-priority"
+                                class="mb-1.5 block text-sm font-semibold"
+                                >Priority</label
+                            >
+                            <select
+                                id="pdp-priority"
+                                v-model="localForm.priority"
+                                class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
+                            >
+                                <option>Low</option>
+                                <option>Medium</option>
+                                <option>High</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label
+                                for="pdp-eta"
+                                class="mb-1.5 block text-sm font-semibold"
+                                >ETA</label
+                            >
+                            <input
+                                id="pdp-eta"
+                                v-model="localForm.eta"
+                                type="date"
+                                class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
+                                @input="etaTouched = true"
+                                @change="etaTouched = true"
+                            />
+                            <p
+                                v-if="etaLegacyText"
+                                class="mt-1 text-xs text-muted-foreground"
+                            >
+                                Now “{{ etaLegacyText }}”. Pick a date or
+                                <button
+                                    type="button"
+                                    class="underline underline-offset-2 hover:text-foreground"
+                                    @click="clearLegacyEta"
+                                >
+                                    clear it</button
+                                >.
+                            </p>
+                            <p
+                                v-else
+                                class="mt-1 text-xs text-muted-foreground"
+                            >
+                                Pick a date in the calendar
+                            </p>
+                        </div>
+                        <div>
+                            <label
+                                for="pdp-status"
+                                class="mb-1.5 block text-sm font-semibold"
+                                >Status</label
+                            >
+                            <select
+                                id="pdp-status"
+                                v-model="localForm.status"
+                                class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
+                            >
+                                <option
+                                    v-for="st in statusOptions"
+                                    :key="st"
+                                    :disabled="st === 'Done'"
+                                >
+                                    {{ st }}
+                                </option>
+                            </select>
+                            <p class="mt-1 text-xs text-muted-foreground">
+                                Completed with “Close PDP”.
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <label class="mb-1 block text-xs font-medium"
-                            >ETA</label
-                        >
-                        <input
-                            v-model="localForm.eta"
-                            type="text"
-                            class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
-                            placeholder="e.g. Q4 2025 or 31.12.2025"
-                        />
-                    </div>
-                    <div>
-                        <label class="mb-1 block text-xs font-medium"
-                            >Status</label
-                        >
-                        <select
-                            v-model="localForm.status"
-                            class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
-                        >
-                            <option>Planned</option>
-                            <option>In Progress</option>
-                            <option>Done</option>
-                            <option>Blocked</option>
-                        </select>
-                    </div>
+
                     <div class="md:col-span-2">
-                        <label class="mb-1 block text-xs font-medium"
+                        <label
+                            for="pdp-desc"
+                            class="mb-1.5 block text-sm font-semibold"
                             >Description</label
                         >
                         <textarea
+                            id="pdp-desc"
                             v-model="localForm.description"
-                            rows="4"
+                            rows="3"
+                            :maxlength="DESC_MAX"
                             class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
                             placeholder="Short description of this plan"
                         ></textarea>
+                        <div
+                            class="mt-1 text-right text-xs text-muted-foreground tabular-nums"
+                        >
+                            {{ (localForm.description ?? '').length }} /
+                            {{ DESC_MAX }}
+                        </div>
                     </div>
                     <div v-if="!props.editingId" class="md:col-span-2">
-                        <label class="mb-1 block text-xs font-medium"
-                            >Skill templates</label
+                        <label class="mb-1.5 block text-sm font-semibold"
+                            >Skill templates
+                            <span class="font-normal text-muted-foreground"
+                                >(optional)</span
+                            ></label
                         >
-                        <div class="max-h-56 overflow-auto rounded-md border p-2">
+                        <div
+                            class="max-h-56 overflow-auto rounded-md border p-2"
+                        >
                             <p
                                 v-if="props.templateOptions.length === 0"
                                 class="text-xs text-muted-foreground"
@@ -173,63 +447,93 @@ function doDelete() {
                     </div>
                 </div>
 
-                <details
+                <section
                     v-if="props.editingId"
-                    class="mt-4 rounded-md border border-destructive/30 p-3"
+                    class="mt-5 rounded-lg border border-red-600 bg-red-50 p-4 dark:border-red-500/70 dark:bg-red-950/40"
+                    aria-labelledby="pdp-danger-title"
                 >
-                    <summary
-                        class="cursor-pointer text-xs font-medium text-muted-foreground"
+                    <h3
+                        id="pdp-danger-title"
+                        class="text-sm font-semibold text-foreground"
                     >
                         Danger zone
-                    </summary>
-                    <div class="mt-3 flex items-center justify-between gap-2">
-                        <p class="text-xs text-muted-foreground">
-                            Delete this PDP and all its skills.
-                        </p>
+                    </h3>
+                    <p class="mt-1 text-sm text-foreground/80">
+                        Deleting the PDP removes its skills and progress
+                        entries.
+                    </p>
+                    <div class="mt-3 flex flex-wrap items-center gap-2">
                         <button
                             v-if="!confirmingDelete"
-                            class="rounded border border-destructive/40 px-3 py-1.5 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                            :disabled="busy"
                             @click="confirmingDelete = true"
                         >
+                            <Trash2 class="size-4" aria-hidden="true" />
                             Delete PDP
                         </button>
-                        <div v-else class="flex items-center gap-2">
-                            <span class="text-xs text-muted-foreground"
-                                >Are you sure?</span
+                        <template v-else>
+                            <span
+                                class="text-sm font-medium text-red-700 dark:text-red-400"
+                                >Delete this PDP for good?</span
                             >
                             <button
-                                class="rounded border px-3 py-1.5 text-xs hover:bg-muted"
+                                type="button"
+                                class="rounded-md border bg-background px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-60"
+                                :disabled="busy"
                                 @click="confirmingDelete = false"
                             >
                                 Cancel
                             </button>
                             <button
-                                class="rounded border border-destructive bg-destructive px-3 py-1.5 text-xs text-destructive-foreground hover:opacity-90"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                                :disabled="busy"
+                                :aria-busy="!!props.deleting"
                                 @click="doDelete"
                             >
-                                Yes, delete
+                                <SavingLabel
+                                    :saving="!!props.deleting"
+                                    busy-text="Deleting…"
+                                >
+                                    <Trash2 class="size-4" aria-hidden="true" />
+                                    Yes, delete
+                                </SavingLabel>
                             </button>
-                        </div>
+                        </template>
                     </div>
-                </details>
+                </section>
             </div>
 
             <div
                 class="sticky bottom-0 z-10 flex justify-end gap-2 border-t bg-background px-6 py-4 sm:rounded-b-lg"
             >
                 <button
-                    class="rounded border px-3 py-2 text-sm hover:bg-muted"
-                    @click="close"
+                    class="rounded border px-3 py-2 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="busy"
+                    @click="guard.requestClose()"
                 >
                     Cancel
                 </button>
                 <button
-                    class="rounded bg-primary px-3 py-2 text-sm text-primary-foreground hover:opacity-90"
+                    class="rounded bg-primary px-3 py-2 text-sm text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    :disabled="
+                        busy ||
+                        (props.canEditMentors &&
+                            props.mentorsState === 'loading')
+                    "
+                    :aria-busy="props.saving"
+                    data-test="modal-save"
                     @click="save"
                 >
-                    Save
+                    <SavingLabel :saving="!!props.saving">Save</SavingLabel>
                 </button>
             </div>
+            <DiscardChangesDialog
+                v-model:open="guard.confirmOpen.value"
+                @discard="guard.discard()"
+            />
         </DialogScrollContent>
     </Dialog>
 </template>

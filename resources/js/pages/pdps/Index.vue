@@ -15,9 +15,9 @@ import { parseCriteriaItems } from '@/utils/criteria';
 import { formatKyivDateTime } from '@/utils/date';
 import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { Check, Download, Pencil } from 'lucide-vue-next';
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch, type Ref } from 'vue';
 
 // Types
 export type Pdp = {
@@ -30,6 +30,8 @@ export type Pdp = {
     skills_count?: number;
     user?: { id: number; name?: string; email: string };
     template_keys?: string[];
+    /** Form only: mentors chosen in the PDP modal. */
+    mentors?: { id: number; name?: string; email: string }[];
 };
 
 export type PdpSkill = {
@@ -314,14 +316,65 @@ function updateCriteriaAt(index: number, text: string) {
     }
 }
 
+// "Saving…" state of the PDP / skill modals; also blocks a second click
+const savingPdp = ref(false);
+const savingSkill = ref(false);
+
 function onPdpModalSave(payload: Pdp) {
+    if (savingPdp.value) return;
     Object.assign(pdpForm, payload);
-    savePdp();
+    // Write errors are reported inside; what is left is the list reload
+    savePdp().catch(() =>
+        notifyError(
+            'Saved, but the list could not be refreshed. Reload the page.',
+        ),
+    );
 }
 
 function onSkillModalSave(payload: PdpSkill) {
+    if (savingSkill.value) return;
     Object.assign(skillForm, payload);
-    saveSkill();
+    saveSkill().catch(() =>
+        notifyError(
+            'Saved, but the list could not be refreshed. Reload the page.',
+        ),
+    );
+}
+
+// Text for a failed write: the server's message (e.g. a Laravel 422) when there is one
+function saveErrorText(what: string, e: unknown): string {
+    const raw = e instanceof Error ? e.message : '';
+    let detail = '';
+    try {
+        detail = String(JSON.parse(raw)?.message ?? '');
+    } catch {
+        detail =
+            raw.length <= 200 && !raw.trimStart().startsWith('<') ? raw : '';
+    }
+    detail = detail.trim();
+    if (detail && !/[.!?]$/.test(detail)) detail += '.';
+    return `Couldn’t save the ${what}${detail ? `: ${detail}` : '.'} Try again.`;
+}
+
+/**
+ * Runs the PUT/POST of a modal with its "Saving…" state. Only a failed write
+ * shows an error and keeps the modal open; reloading the lists afterwards is
+ * separate. Returns the response, or undefined when the write failed.
+ */
+async function writeFromModal<T>(
+    saving: Ref<boolean>,
+    what: string,
+    write: () => Promise<T>,
+): Promise<{ result: T } | undefined> {
+    saving.value = true;
+    try {
+        return { result: await write() };
+    } catch (e) {
+        notifyError(saveErrorText(what, e));
+        return undefined;
+    } finally {
+        saving.value = false;
+    }
 }
 
 // Progress modal state
@@ -844,8 +897,49 @@ async function downloadCurrentPdpAnnex() {
 }
 
 // PDP modal
+// Mentors the PDP had when the modal opened: Save adds/removes only the difference
+let mentorsOnOpen: Curator[] = [];
+// Loading of those mentors for the PDP modal
+const pdpMentorsState = ref<'loading' | 'ready' | 'error'>('ready');
+const deletingPdp = ref(false);
+
+const page = usePage();
+const me = computed(
+    () =>
+        (page.props as any).auth?.user as
+            | { id: number; name: string; email: string }
+            | undefined,
+);
+
+// "PDP for" in the PDP modal: you for your own / new PDPs, else the PDP's owner
+const pdpModalOwner = computed(() => {
+    const id = editingPdpId.value;
+    const shared = id ? sharedPdps.value.find((p) => p.id === id) : undefined;
+    if (shared?.user) {
+        return {
+            name: shared.user.name || shared.user.email,
+            email: shared.user.email,
+            isMe: false,
+        };
+    }
+    return {
+        name: me.value?.name || me.value?.email || 'You',
+        email: me.value?.email,
+        isMe: true,
+    };
+});
+// Only the owner can change mentors (the API allows only them)
+const pdpModalCanEditMentors = computed(() => pdpModalOwner.value.isMe);
+
+async function searchUsers(q: string): Promise<Curator[]> {
+    const data = await http('/users.search.json?q=' + encodeURIComponent(q));
+    return Array.isArray(data) ? data : [];
+}
+
 function openCreatePdp() {
     editingPdpId.value = null;
+    mentorsOnOpen = [];
+    pdpMentorsState.value = 'ready';
     Object.assign(pdpForm, {
         id: 0,
         title: '',
@@ -854,19 +948,54 @@ function openCreatePdp() {
         eta: '',
         status: 'Planned',
         template_keys: [],
+        mentors: [],
     });
     showPdpModal.value = true;
 }
 
 function openEditPdp(p: Pdp) {
     editingPdpId.value = p.id;
-    Object.assign(pdpForm, { ...p, template_keys: [] });
+    mentorsOnOpen = [];
+    Object.assign(pdpForm, { ...p, template_keys: [], mentors: [] });
+    const own = pdps.value.some((x) => x.id === p.id);
+    pdpMentorsState.value = own ? 'loading' : 'ready';
     showPdpModal.value = true;
+    if (!own) return;
+    // The picker and Save wait until the mentors are loaded
+    http(`/pdps/${p.id}/curators.json`)
+        .then((list: Curator[]) => {
+            if (editingPdpId.value !== p.id || !showPdpModal.value) return;
+            mentorsOnOpen = Array.isArray(list) ? list : [];
+            pdpForm.mentors = [...mentorsOnOpen];
+            pdpMentorsState.value = 'ready';
+        })
+        .catch(() => {
+            if (editingPdpId.value !== p.id || !showPdpModal.value) return;
+            pdpMentorsState.value = 'error';
+        });
+}
+
+/** Adds and removes mentors so the PDP has exactly `wanted`. Returns false if any call failed. */
+async function syncMentors(pdpId: number, wanted: Curator[], had: Curator[]) {
+    const add = wanted.filter((u) => !had.some((h) => h.id === u.id));
+    const remove = had.filter((h) => !wanted.some((u) => u.id === h.id));
+    const results = await Promise.allSettled([
+        ...add.map((u) =>
+            http(`/pdps/${pdpId}/assign-curator.json`, {
+                method: 'POST',
+                body: JSON.stringify({ email: u.email }),
+            }),
+        ),
+        ...remove.map((u) =>
+            http(`/pdps/${pdpId}/curators/${u.id}.json`, { method: 'DELETE' }),
+        ),
+    ]);
+    return results.every((r) => r.status === 'fulfilled');
 }
 
 async function savePdp() {
     if (!pdpForm.title.trim()) {
-        notifyError('Please enter PDP title');
+        notifyError('Please enter the plan name');
         return;
     }
     const payload: Record<string, unknown> = {
@@ -882,16 +1011,48 @@ async function savePdp() {
             : [];
     }
     const body = JSON.stringify(payload);
-    if (editingPdpId.value) {
-        await http(`/pdps/${editingPdpId.value}.json`, { method: 'PUT', body });
-    } else {
-        const created = await http('/pdps.json', { method: 'POST', body });
+    const editingId = editingPdpId.value;
+    const written = await writeFromModal(savingPdp, 'PDP', () =>
+        editingId
+            ? http(`/pdps/${editingId}.json`, { method: 'PUT', body })
+            : http('/pdps.json', { method: 'POST', body }),
+    );
+    if (!written) return;
+    const pdpIdForMentors = editingId ?? written.result?.id;
+    // Only mentors the modal actually showed are changed (not when loading failed)
+    if (
+        pdpModalCanEditMentors.value &&
+        pdpMentorsState.value === 'ready' &&
+        pdpIdForMentors
+    ) {
+        // Save stays locked until the mentors are saved too: a second click
+        // would send the PDP again (a duplicate PDP when creating)
+        savingPdp.value = true;
+        try {
+            const ok = await syncMentors(
+                pdpIdForMentors,
+                pdpForm.mentors ?? [],
+                editingId ? mentorsOnOpen : [],
+            );
+            if (!ok)
+                notifyError(
+                    'The PDP is saved, but some mentors could not be updated. Check the mentors and try again.',
+                );
+            if (selectedPdpId.value === pdpIdForMentors)
+                await loadCurators(pdpIdForMentors).catch(() => {});
+        } finally {
+            savingPdp.value = false;
+        }
+    }
+    if (!editingId) {
+        const created = written.result;
         if (!isPdpPage.value) {
             showPdpModal.value = false;
             router.visit(`/pdps/${created.id}`);
             return;
         }
         selectedPdpId.value = created.id;
+        loadCurators(created.id);
     }
     showPdpModal.value = false;
     await Promise.all([loadPdps(), loadSharedPdps()]);
@@ -901,6 +1062,19 @@ async function savePdp() {
         } else {
             await loadAnnex(selectedPdpId.value);
         }
+    }
+}
+
+// Delete from the PDP modal: busy state and an error message instead of a silent failure
+async function deletePdpFromModal(id: number) {
+    if (deletingPdp.value) return;
+    deletingPdp.value = true;
+    try {
+        await deletePdpById(id);
+    } catch {
+        notifyError('Couldn’t delete the PDP. Try again.');
+    } finally {
+        deletingPdp.value = false;
     }
 }
 
@@ -921,7 +1095,11 @@ async function deletePdpById(id: number) {
 async function deletePdp(id: number) {
     const ok = await confirmDialog('Delete this PDP and all its skills?');
     if (!ok) return;
-    await deletePdpById(id);
+    try {
+        await deletePdpById(id);
+    } catch {
+        notifyError('Couldn’t delete the PDP. Try again.');
+    }
 }
 
 // Skills modal
@@ -965,17 +1143,17 @@ async function saveSkill() {
         eta: skillForm.eta,
         status: skillForm.status,
     });
-    if (editingSkillId.value) {
-        await http(
-            `/pdps/${selectedPdpId.value}/skills/${editingSkillId.value}.json`,
-            { method: 'PUT', body },
-        );
-    } else {
-        await http(`/pdps/${selectedPdpId.value}/skills.json`, {
-            method: 'POST',
-            body,
-        });
-    }
+    const pdpId = selectedPdpId.value;
+    const skillId = editingSkillId.value;
+    const written = await writeFromModal(savingSkill, 'skill', () =>
+        skillId
+            ? http(`/pdps/${pdpId}/skills/${skillId}.json`, {
+                  method: 'PUT',
+                  body,
+              })
+            : http(`/pdps/${pdpId}/skills.json`, { method: 'POST', body }),
+    );
+    if (!written) return;
     showSkillModal.value = false;
     await loadSkills(selectedPdpId.value);
 }
@@ -1504,16 +1682,23 @@ async function refreshUnseen() {
             <!-- PDP Modal -->
             <PdpFormModal
                 v-model:open="showPdpModal"
+                :saving="savingPdp"
                 :form="pdpForm"
                 :editing-id="editingPdpId"
                 :template-options="templateOptions"
+                :owner="pdpModalOwner"
+                :can-edit-mentors="pdpModalCanEditMentors"
+                :search-users="searchUsers"
                 @save="onPdpModalSave"
-                @confirm-delete="deletePdpById"
+                :mentors-state="pdpMentorsState"
+                :deleting="deletingPdp"
+                @confirm-delete="deletePdpFromModal"
             />
 
             <!-- Skill Modal -->
             <SkillFormModal
                 v-model:open="showSkillModal"
+                :saving="savingSkill"
                 :form="skillForm"
                 :criteria-items="criteriaItems"
                 :criteria-text-input="criteriaTextInput"

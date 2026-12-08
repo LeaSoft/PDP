@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import DiscardChangesDialog from '@/components/common/DiscardChangesDialog.vue';
+import SavingLabel from '@/components/common/SavingLabel.vue';
 import {
     Dialog,
     DialogContent,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { useDiscardGuard } from '@/composables/useDiscardGuard';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import { fetchJson } from '@/lib/csrf';
 import { GripVertical } from 'lucide-vue-next';
-import { nextTick, ref } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
 
-defineProps<{ open: boolean }>();
+const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{
     (e: 'update:open', v: boolean): void;
     (e: 'saved'): void;
@@ -29,13 +32,29 @@ const newTemplate = ref<{
     skills: NewSkill[];
 }>({ title: '', description: '', skills: [] });
 
-function close() {
-    emit('update:open', false);
-}
+const saving = ref(false);
 
 function reset() {
     newTemplate.value = { title: '', description: '', skills: [] };
 }
+
+const guard = useDiscardGuard({
+    open: () => props.open,
+    snapshot: () => newTemplate.value,
+    saving: () => saving.value,
+    close: () => emit('update:open', false),
+});
+
+// Every open starts with an empty form (reset here, not while the modal fades out)
+watch(
+    () => props.open,
+    (v) => {
+        if (v) {
+            reset();
+            guard.markClean();
+        }
+    },
+);
 
 async function addSkillRow() {
     newTemplate.value.skills.push({
@@ -54,6 +73,7 @@ function removeSkillRow(i: number) {
 }
 
 async function createTemplate() {
+    if (saving.value) return;
     const title = newTemplate.value.title.trim();
     if (!title) {
         notifyError('Please enter template title');
@@ -77,6 +97,7 @@ async function createTemplate() {
             order_column: idx,
         };
     });
+    saving.value = true;
     try {
         await fetchJson('/pdps/templates.json', {
             method: 'POST',
@@ -93,17 +114,18 @@ async function createTemplate() {
             }),
         });
         notifySuccess('Template created');
-        close();
-        reset();
+        emit('update:open', false);
         emit('saved');
     } catch (e: any) {
         notifyError('Failed to create template: ' + (e?.message || 'Error'));
+    } finally {
+        saving.value = false;
     }
 }
 </script>
 
 <template>
-    <Dialog :open="open" @update:open="$emit('update:open', $event)">
+    <Dialog :open="open" @update:open="guard.onOpenChange">
         <DialogContent
             class="flex max-h-[85vh] max-w-3xl flex-col gap-0 p-0"
         >
@@ -234,18 +256,26 @@ async function createTemplate() {
                 class="flex justify-end gap-2 rounded-b-lg border-t bg-background px-6 py-4"
             >
                 <button
-                    class="rounded-md border px-3 py-2 text-xs hover:bg-muted"
-                    @click="close"
+                    class="rounded-md border px-3 py-2 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="saving"
+                    @click="guard.requestClose()"
                 >
                     Cancel
                 </button>
                 <button
-                    class="rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:opacity-90"
+                    class="rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    :disabled="saving"
+                    :aria-busy="saving"
+                    data-test="modal-save"
                     @click="createTemplate"
                 >
-                    Create
+                    <SavingLabel :saving="saving">Create</SavingLabel>
                 </button>
             </div>
+            <DiscardChangesDialog
+                v-model:open="guard.confirmOpen.value"
+                @discard="guard.discard()"
+            />
         </DialogContent>
     </Dialog>
 </template>
