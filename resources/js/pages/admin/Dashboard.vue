@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import { fetchJson } from '@/lib/csrf';
-import { Link } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 type Metrics = {
@@ -121,6 +121,7 @@ function rowToneClass(tone: MetricRow['tone']) {
 </script>
 
 <template>
+    <Head title="Admin panel" />
     <AdminLayout>
         <div class="mx-auto max-w-7xl px-4 pt-6 md:px-6 md:pt-8">
             <div class="mb-8 flex items-center justify-between">

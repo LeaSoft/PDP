@@ -122,7 +122,7 @@ export const TOUR_STEPS: TourStep[] = [
     {
         url: '/pdps/templates',
         target: 'templates',
-        title: 'Skill List',
+        title: 'Skill Templates',
         text: 'Ready-made sets of skills with win criteria. Add a template’s skills to your PDP.',
         fallback:
             'Ready-made sets of skills with win criteria appear here. Add a template’s skills to your PDP.',

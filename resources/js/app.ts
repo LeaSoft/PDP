@@ -8,10 +8,11 @@ import TourOffer from './components/tour/TourOffer.vue';
 import TourOverlay from './components/tour/TourOverlay.vue';
 import { initializeTheme } from './composables/useAppearance';
 
-const appName = import.meta.env.VITE_APP_NAME || 'PDP Tracker';
+// Product name in the browser tab, e.g. "PDP List · PDP Tracker"
+const appName = 'PDP Tracker';
 
 createInertiaApp({
-    title: (title) => (title ? title : appName),
+    title: (title) => (title ? `${title} · ${appName}` : appName),
     resolve: (name) =>
         resolvePageComponent(
             `./pages/${name}.vue`,

@@ -2,9 +2,9 @@
 import {
     SidebarGroup,
     SidebarMenu,
+    SidebarMenuBadge,
     SidebarMenuButton,
     SidebarMenuItem,
-    SidebarMenuBadge,
 } from '@/components/ui/sidebar';
 import { urlIsActive } from '@/lib/utils';
 import { type NavItem } from '@/types';
@@ -20,7 +20,11 @@ const page = usePage();
 <template>
     <SidebarGroup>
         <SidebarMenu>
-            <SidebarMenuItem v-for="item in items" :key="item.title" class="relative">
+            <SidebarMenuItem
+                v-for="item in items"
+                :key="item.title"
+                class="relative"
+            >
                 <SidebarMenuButton
                     as-child
                     :is-active="urlIsActive(item.href, page.url)"
@@ -35,8 +39,8 @@ const page = usePage();
                 <!-- Badge over icon (only collapsed sidebar) -->
                 <span
                     v-if="item.badge && item.badge > 0"
-                    class="pointer-events-none absolute right-0 top-0 z-10 hidden -translate-y-1/4 translate-x-1/4 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-bold leading-tight text-white group-data-[collapsible=icon]:flex"
-                    style="min-width: 1.125rem; height: 1.125rem;"
+                    class="pointer-events-none absolute top-0 right-0 z-10 hidden translate-x-1/4 -translate-y-1/4 items-center justify-center rounded-full bg-amber-700 px-1 text-[10px] leading-tight font-bold text-white group-data-[collapsible=icon]:flex"
+                    style="min-width: 1.125rem; height: 1.125rem"
                 >
                     {{ item.badge > 9 ? '9+' : item.badge }}
                 </span>
@@ -44,7 +48,7 @@ const page = usePage();
                 <!-- Badge for expanded state -->
                 <SidebarMenuBadge
                     v-if="item.badge && item.badge > 0"
-                    class="bg-orange-500 text-white"
+                    class="rounded-full bg-amber-700 px-1.5 font-semibold text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white"
                 >
                     {{ item.badge > 9 ? '9+' : item.badge }}
                 </SidebarMenuBadge>

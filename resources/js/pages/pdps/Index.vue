@@ -7,6 +7,7 @@ import SkillFormModal from '@/components/pdps/modals/SkillFormModal.vue';
 import PdpsLists from '@/components/pdps/PdpsLists.vue';
 import { confirmDialog } from '@/composables/useConfirm';
 import { useEscapableModal } from '@/composables/useEscapableModal';
+import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import { getJsPdfCtor } from '@/composables/usePdfExport';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -96,6 +97,7 @@ watch(collapseShared, (v) => {
 
 // Tabs
 const activeTab = ref<'Manage' | 'Annex'>('Manage');
+const { refreshPendingApprovalsCount } = usePendingApprovalsCount();
 
 // Annex state
 const annex = ref<any | null>(null);
@@ -427,6 +429,7 @@ async function approveProgressEntry(id: number) {
             },
         );
         await loadProgressEntries();
+        await refreshPendingApprovalsCount(); // PDP List badge in the sidebar
     } catch (e: any) {
         notifyError('Failed to approve entry: ' + (e?.message || 'Error'));
     }
