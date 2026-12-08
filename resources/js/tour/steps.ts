@@ -82,6 +82,8 @@ export const TOUR_STEPS: TourStep[] = [
         target: 'eta-status',
         title: 'ETA and status',
         text: 'Each skill has a priority, an ETA and a status: Planned, In Progress, Done or Blocked.',
+        fallback:
+            'Each skill has a priority, an ETA and a status: Planned, In Progress, Done or Blocked. An overdue ETA turns red.',
         needsPdp: true,
     },
     {

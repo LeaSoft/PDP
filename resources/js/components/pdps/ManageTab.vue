@@ -61,6 +61,11 @@ const doneSkills = computed(() =>
     props.skills.filter((s) => s.status === 'Done'),
 );
 
+// Tour targets (win criteria, ETA) sit on the first row shown, whichever group it is in
+const firstSkillId = computed(
+    () => (openSkills.value[0] ?? doneSkills.value[0])?.id ?? null,
+);
+
 const criteriaCount = computed(() => {
     let total = 0;
     let done = 0;
@@ -254,7 +259,7 @@ function etaClass(s: PdpSkill) {
                                 </td>
                             </tr>
                             <tr
-                                v-for="(s, si) in group"
+                                v-for="s in group"
                                 :key="s.id"
                                 class="group/row border-b align-top last:border-b-0"
                                 :class="
@@ -288,7 +293,7 @@ function etaClass(s: PdpSkill) {
                                 <td
                                     class="px-3 py-[13px]"
                                     :data-tour="
-                                        gi === 0 && si === 0
+                                        s.id === firstSkillId
                                             ? 'win-criteria'
                                             : undefined
                                     "
@@ -315,7 +320,7 @@ function etaClass(s: PdpSkill) {
                                 <td
                                     class="px-3 py-[13px]"
                                     :data-tour="
-                                        gi === 0 && si === 0
+                                        s.id === firstSkillId
                                             ? 'eta-status'
                                             : undefined
                                     "

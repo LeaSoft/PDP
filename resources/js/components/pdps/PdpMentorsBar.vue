@@ -9,6 +9,8 @@ const props = defineProps<{
     curators: Curator[];
     curatorEmail: string;
     userOptions: Curator[];
+    /** False while the search for the current query is still running. */
+    optionsReady?: boolean;
     readOnly?: boolean;
 }>();
 
@@ -33,6 +35,14 @@ async function openPicker(kind: 'assign' | 'share') {
     emit('update:curatorEmail', '');
     await nextTick();
     searchInput.value?.focus();
+}
+
+// Enter picks the first match, but only from results for what is typed now:
+// the search is debounced, so right after typing the list is still the old one.
+function pickFirst() {
+    if (props.optionsReady === false) return;
+    const first = props.userOptions[0];
+    if (first) pick(first);
 }
 
 function pick(u: Curator) {
@@ -134,7 +144,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                     )
                 "
                 @keydown.esc.prevent="picker = null"
-                @keydown.enter.prevent="userOptions[0] && pick(userOptions[0])"
+                @keydown.enter.prevent="pickFirst"
             />
             <ul class="mt-1 max-h-56 overflow-auto">
                 <li v-for="u in userOptions" :key="u.id">
@@ -155,7 +165,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                     v-if="!userOptions.length"
                     class="px-2 py-1 text-xs text-muted-foreground"
                 >
-                    No matches
+                    {{ optionsReady === false ? 'Searching…' : 'No matches' }}
                 </li>
             </ul>
         </div>

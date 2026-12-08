@@ -118,10 +118,23 @@ async function switchTab(tab: 'Manage' | 'Annex') {
             preserveScroll: true,
         });
     } catch {}
+    await loadActiveTab();
+}
+
+// Set when the open tab failed to load; the tab then offers "Try again"
+const tabError = ref(false);
+
+async function loadActiveTab() {
     const id = selectedPdpId.value;
     if (!id) return;
-    if (tab === 'Annex') await loadAnnex(id);
-    else await loadSkills(id);
+    tabError.value = false;
+    try {
+        if (activeTab.value === 'Annex') await loadAnnex(id);
+        else await loadSkills(id);
+    } catch (e: any) {
+        tabError.value = true;
+        notifyError('Failed to load the PDP: ' + (e?.message || 'Error'));
+    }
 }
 
 const pageTitle = computed(() => {
@@ -138,13 +151,22 @@ const pdpTabs = computed(() => [
     {
         key: 'Manage' as const,
         label: 'Skills',
-        count: skills.value.length || selectedPdp.value?.skills_count || 0,
+        count: skillsLoaded.value
+            ? skills.value.length
+            : (selectedPdp.value?.skills_count ?? 0),
     },
     { key: 'Annex' as const, label: 'Progress & Annex', count: null },
 ]);
 
 // "Close PDP" sets the status Done; a Done PDP is shown read-only until reopened.
 const isClosed = computed(() => selectedPdp.value?.status === 'Done');
+// Progress modal rights: owner writes entries, mentor approves/returns; none on a closed PDP
+const canWriteEntries = computed(
+    () => selectedPdpIsOwner.value && !isClosed.value,
+);
+const canReviewEntries = computed(
+    () => selectedPdpIsCurator.value && !isClosed.value,
+);
 
 async function setPdpStatus(status: 'Done' | 'In Progress') {
     const id = selectedPdpId.value;
@@ -872,7 +894,7 @@ async function savePdp() {
         selectedPdpId.value = created.id;
     }
     showPdpModal.value = false;
-    await loadPdps();
+    await Promise.all([loadPdps(), loadSharedPdps()]);
     if (selectedPdpId.value) {
         if (activeTab.value === 'Manage') {
             await loadSkills(selectedPdpId.value);
@@ -997,6 +1019,8 @@ const selectedPdpIsEditable = computed(
 // Search query for the mentor / share pickers in ManageTab; an empty query lists the first users
 const curatorEmail = ref('');
 const userOptions = ref<Curator[]>([]);
+// The query `userOptions` belong to: Enter picks the first match only when they are current
+const userOptionsFor = ref<string | null>(null);
 let userSearchTimer: number | null = null;
 
 watch(
@@ -1008,9 +1032,14 @@ watch(
                 const data = await http(
                     '/users.search.json?q=' + encodeURIComponent(v.trim()),
                 );
+                // A slower, older search must not overwrite newer results
+                if (v !== curatorEmail.value) return;
                 userOptions.value = Array.isArray(data) ? data : [];
+                userOptionsFor.value = v;
             } catch {
+                if (v !== curatorEmail.value) return;
                 userOptions.value = [];
+                userOptionsFor.value = v;
             }
         }, 200);
     },
@@ -1145,9 +1174,15 @@ onMounted(async () => {
         } else {
             curators.value = [];
         }
-        await loadSkills(deepPdp);
+        // Skills are needed on both tabs (tab count, progress-modal deep links)
+        try {
+            await loadSkills(deepPdp);
+        } catch (e: any) {
+            tabError.value = activeTab.value === 'Manage';
+            notifyError('Failed to load the PDP: ' + (e?.message || 'Error'));
+        }
         // A direct link to the annex of a PDP (dashboard link, product tour) must load it
-        if (activeTab.value === 'Annex') await loadAnnex(deepPdp);
+        if (activeTab.value === 'Annex') await loadActiveTab();
         await refreshUnseen();
         if (deepSkill && deepCriterion != null) {
             const s = skills.value.find((sk) => sk.id === deepSkill);
@@ -1180,7 +1215,12 @@ async function refreshUnseen() {
             const url: string = n?.url || '';
             try {
                 const u = new URL(url, location.origin);
-                const pdp = parseInt(u.searchParams.get('pdp') || '', 10);
+                // New links: /pdps/{id}?skill=…; older notifications: /pdps?pdp={id}&skill=…
+                const fromPath = u.pathname.match(/^\/pdps\/(\d+)\/?$/);
+                const pdp = parseInt(
+                    fromPath ? fromPath[1] : u.searchParams.get('pdp') || '',
+                    10,
+                );
                 const skill = parseInt(u.searchParams.get('skill') || '', 10);
                 const criterion = parseInt(
                     u.searchParams.get('criterion') || '',
@@ -1294,6 +1334,7 @@ async function refreshUnseen() {
                         :curators="curators"
                         :curator-email="curatorEmail"
                         :user-options="userOptions"
+                        :options-ready="userOptionsFor === curatorEmail"
                         :read-only="isClosed"
                         @assignCurator="assignCurator"
                         @shareToUser="shareToUser"
@@ -1385,7 +1426,21 @@ async function refreshUnseen() {
                 >
                     <template v-if="activeTab === 'Manage'">
                         <p
-                            v-if="!skillsLoaded"
+                            v-if="tabError"
+                            class="text-sm text-muted-foreground"
+                            data-test="tab-error"
+                        >
+                            Couldn’t load the skills.
+                            <button
+                                type="button"
+                                class="ml-1 font-medium text-primary"
+                                @click="loadActiveTab"
+                            >
+                                Try again
+                            </button>
+                        </p>
+                        <p
+                            v-else-if="!skillsLoaded"
                             class="text-sm text-muted-foreground"
                         >
                             Loading…
@@ -1406,6 +1461,20 @@ async function refreshUnseen() {
                         />
                     </template>
 
+                    <p
+                        v-else-if="tabError"
+                        class="text-sm text-muted-foreground"
+                        data-test="tab-error"
+                    >
+                        Couldn’t load the annex.
+                        <button
+                            type="button"
+                            class="ml-1 font-medium text-primary"
+                            @click="loadActiveTab"
+                        >
+                            Try again
+                        </button>
+                    </p>
                     <p v-else-if="!annex" class="text-sm text-muted-foreground">
                         Loading…
                     </p>
@@ -1557,7 +1626,7 @@ async function refreshUnseen() {
                                                     v-if="
                                                         e.status ===
                                                             'pending' &&
-                                                        selectedPdpIsCurator
+                                                        canReviewEntries
                                                     "
                                                     class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
                                                     @click="
@@ -1572,7 +1641,7 @@ async function refreshUnseen() {
                                                     v-if="
                                                         e.status ===
                                                             'pending' &&
-                                                        selectedPdpIsCurator
+                                                        canReviewEntries
                                                     "
                                                     class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
                                                     @click="
@@ -1585,7 +1654,7 @@ async function refreshUnseen() {
                                                     v-if="
                                                         e.status ===
                                                             'rejected' &&
-                                                        selectedPdpIsOwner
+                                                        canWriteEntries
                                                     "
                                                     class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
                                                     @click="editNoteFor(e.id)"
@@ -1593,7 +1662,7 @@ async function refreshUnseen() {
                                                     Edit
                                                 </button>
                                                 <button
-                                                    v-if="selectedPdpIsOwner"
+                                                    v-if="canWriteEntries"
                                                     class="rounded border px-2 py-0.5 text-[10px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
                                                     @click="
                                                         deleteProgressEntry(
@@ -1608,7 +1677,7 @@ async function refreshUnseen() {
                                         <div
                                             v-if="
                                                 progressState.editingNoteId ===
-                                                    e.id && selectedPdpIsOwner
+                                                    e.id && canWriteEntries
                                             "
                                             class="mt-2"
                                         >
@@ -1645,7 +1714,7 @@ async function refreshUnseen() {
                                         <div
                                             v-if="
                                                 progressState.editingCommentId ===
-                                                    e.id && selectedPdpIsCurator
+                                                    e.id && canReviewEntries
                                             "
                                             class="mt-2"
                                         >
@@ -1696,7 +1765,7 @@ async function refreshUnseen() {
                             </div>
                         </div>
 
-                        <div v-if="selectedPdpIsOwner">
+                        <div v-if="canWriteEntries">
                             <label class="mb-1 block text-xs font-medium"
                                 >New entry</label
                             >

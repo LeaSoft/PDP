@@ -19,13 +19,23 @@ function endOfMonth(year: number, month: number): Date {
     return new Date(year, month + 1, 0); // month is 0-based; day 0 = last day of `month`
 }
 
+/** A real calendar date, or null for impossible ones like 31.02 or month 13. */
+function exactDate(year: number, month: number, day: number): Date | null {
+    const d = new Date(year, month - 1, day);
+    return d.getFullYear() === year &&
+        d.getMonth() === month - 1 &&
+        d.getDate() === day
+        ? d
+        : null;
+}
+
 export function etaDeadline(eta?: string | null): Date | null {
     const s = String(eta ?? '').trim();
     if (!s) return null;
     let m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-    if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+    if (m) return exactDate(+m[3], +m[2], +m[1]);
     m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    if (m) return exactDate(+m[1], +m[2], +m[3]);
     m = s.match(/^Q([1-4])\s*(\d{4})$/i);
     if (m) return endOfMonth(+m[2], +m[1] * 3 - 1);
     m = s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{4})$/i);
