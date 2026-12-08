@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import DiscardChangesDialog from '@/components/common/DiscardChangesDialog.vue';
+import SavingLabel from '@/components/common/SavingLabel.vue';
 import {
     Dialog,
     DialogHeader,
     DialogScrollContent,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { useDiscardGuard } from '@/composables/useDiscardGuard';
 import type { PdpSkill } from '@/pages/pdps/Index.vue';
 import { reactive, watch } from 'vue';
 
@@ -16,6 +19,7 @@ interface CriteriaItem {
 
 const props = defineProps<{
     open: boolean;
+    saving?: boolean;
     form: PdpSkill;
     criteriaItems: CriteriaItem[];
     criteriaTextInput: string;
@@ -41,23 +45,36 @@ const localForm = reactive<PdpSkill>({
     status: 'Planned',
 });
 
+// Unsaved changes: the fields, the criteria list and a typed, not yet added criterion
+const guard = useDiscardGuard({
+    open: () => props.open,
+    snapshot: () => ({
+        form: localForm,
+        criteria: props.criteriaItems,
+        newCriterion: props.criteriaTextInput,
+    }),
+    saving: () => !!props.saving,
+    close: () => emit('update:open', false),
+});
+
 watch(
     () => props.open,
     (v) => {
-        if (v) Object.assign(localForm, props.form);
+        if (v) {
+            Object.assign(localForm, props.form);
+            guard.markClean();
+        }
     },
 );
 
-function close() {
-    emit('update:open', false);
-}
 function save() {
+    if (props.saving) return;
     emit('save', { ...localForm });
 }
 </script>
 
 <template>
-    <Dialog :open="props.open" @update:open="$emit('update:open', $event)">
+    <Dialog :open="props.open" @update:open="guard.onOpenChange">
         <DialogScrollContent class="sm:max-w-xl gap-0 p-0">
             <div
                 class="sticky top-0 z-10 border-b bg-background px-6 py-4 pr-14 sm:rounded-t-lg"
@@ -207,18 +224,26 @@ function save() {
                 class="sticky bottom-0 z-10 flex justify-end gap-2 border-t bg-background px-6 py-4 sm:rounded-b-lg"
             >
                 <button
-                    class="rounded border px-3 py-2 text-sm hover:bg-muted"
-                    @click="close"
+                    class="rounded border px-3 py-2 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="props.saving"
+                    @click="guard.requestClose()"
                 >
                     Cancel
                 </button>
                 <button
-                    class="rounded bg-primary px-3 py-2 text-sm text-primary-foreground hover:opacity-90"
+                    class="rounded bg-primary px-3 py-2 text-sm text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    :disabled="props.saving"
+                    :aria-busy="props.saving"
+                    data-test="modal-save"
                     @click="save"
                 >
-                    Save
+                    <SavingLabel :saving="!!props.saving">Save</SavingLabel>
                 </button>
             </div>
+            <DiscardChangesDialog
+                v-model:open="guard.confirmOpen.value"
+                @discard="guard.discard()"
+            />
         </DialogScrollContent>
     </Dialog>
 </template>

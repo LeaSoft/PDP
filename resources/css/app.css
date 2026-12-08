@@ -221,3 +221,26 @@
         color: var(--muted-foreground);
     }
 }
+
+/*
+  Native form controls follow the theme: with `color-scheme: dark` the browser
+  draws the <select> dropdown, date picker and scrollbars dark. Options also get
+  the popover colors explicitly, because a <select> with `bg-transparent` passes
+  its light text color to a list that some browsers still paint white.
+*/
+:root {
+    color-scheme: light;
+}
+.dark {
+    color-scheme: dark;
+}
+@layer base {
+    select option,
+    select optgroup {
+        background-color: var(--popover);
+        color: var(--popover-foreground);
+    }
+    select option:disabled {
+        color: var(--muted-foreground);
+    }
+}

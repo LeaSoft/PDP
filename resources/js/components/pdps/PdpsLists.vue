@@ -91,11 +91,11 @@ function statusBadge(status: string) {
                     v-for="(p, i) in pdps"
                     :key="p.id"
                     :data-tour="i === 0 ? 'pdp-card' : undefined"
-                    class="group relative w-full overflow-hidden rounded-lg border pl-4 pr-3 py-3 text-left text-sm transition hover:bg-muted/50"
+                    class="group relative w-full cursor-pointer overflow-hidden rounded-lg border pl-4 pr-3 py-3 text-left text-sm transition-colors"
                     :class="
                         selectedPdpId === p.id
                             ? 'border-primary/60 bg-primary/5'
-                            : 'border-border'
+                            : 'border-border hover:border-foreground/25'
                     "
                     @click="emit('selectPdp', p.id)"
                 >
@@ -108,7 +108,7 @@ function statusBadge(status: string) {
                     <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-2">
-                                <span class="truncate font-semibold">{{ p.title }}</span>
+                                <span class="truncate font-semibold transition-colors group-hover:text-primary">{{ p.title }}</span>
                                 <!-- Unseen badges -->
                                 <template v-if="unseenByPdp && unseenByPdp[p.id]">
                                     <span
@@ -186,11 +186,11 @@ function statusBadge(status: string) {
                         v-for="(p, i) in sharedPdps"
                         :key="'s-' + p.id"
                         :data-tour="!hasPdps && i === 0 ? 'pdp-card' : undefined"
-                        class="group relative w-full overflow-hidden rounded-lg border pl-4 pr-3 py-3 text-left text-sm transition hover:bg-muted/50"
+                        class="group relative w-full cursor-pointer overflow-hidden rounded-lg border pl-4 pr-3 py-3 text-left text-sm transition-colors"
                         :class="
                             selectedPdpId === p.id
                                 ? 'border-primary/60 bg-primary/5'
-                                : 'border-border'
+                                : 'border-border hover:border-foreground/25'
                         "
                         @click="emit('selectPdpFromShared', p.id)"
                     >
@@ -201,7 +201,7 @@ function statusBadge(status: string) {
 
                         <div class="flex items-start justify-between gap-2">
                             <div class="min-w-0 flex-1">
-                                <span class="truncate font-semibold">{{ p.title }}</span>
+                                <span class="truncate font-semibold transition-colors group-hover:text-primary">{{ p.title }}</span>
                                 <div class="mt-1 flex flex-wrap items-center gap-1.5">
                                     <span
                                         class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
