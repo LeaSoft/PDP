@@ -39,7 +39,7 @@ class AdminUsersController extends Controller
                 'u.is_moderator',
                 DB::raw('(CASE WHEN u.google_id IS NULL THEN 0 ELSE 1 END) as google_linked'),
                 DB::raw('(SELECT MAX(p.created_at) FROM pdp_skill_criterion_progress p WHERE p.user_id = u.id) as last_activity_at'),
-                DB::raw('(SELECT COUNT(*) FROM pdps d WHERE d.user_id = u.id) as pdp_count'),
+                DB::raw('(SELECT COUNT(*) FROM pdps d WHERE d.user_id = u.id AND d.is_draft = 0) as pdp_count'),
             ]);
 
         if ($activeLastDays > 0) {

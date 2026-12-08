@@ -12,6 +12,8 @@ const props = defineProps<{
     /** False while the search for the current query is still running. */
     optionsReady?: boolean;
     readOnly?: boolean;
+    /** A draft isn't shared before it is published. */
+    hideShare?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -104,6 +106,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                 Assign mentor
             </button>
             <button
+                v-if="!hideShare"
                 type="button"
                 class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[13px] font-medium hover:bg-muted"
                 title="Share a copy of this PDP with another user"

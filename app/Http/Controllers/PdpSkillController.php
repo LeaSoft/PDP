@@ -106,8 +106,8 @@ class PdpSkillController extends Controller
     // Progress: add entry
     public function addProgress(Request $request, Pdp $pdp, PdpSkill $skill, int $index)
     {
-        // Only PDP owner can add progress entries
-        abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        // Only PDP owner can add progress entries; not on a draft
+        abort_unless($pdp->user_id === $request->user()->id && ! $pdp->is_draft, Response::HTTP_FORBIDDEN);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
         $data = $request->validate([
             'note' => ['required','string'],

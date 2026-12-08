@@ -26,7 +26,7 @@ import { List, Plus, User } from 'lucide-vue-next';
                 </p>
                 <div class="mt-5 flex flex-wrap gap-2.5">
                     <Button as-child>
-                        <Link href="/pdps?create=1">
+                        <Link href="/pdps/new">
                             <Plus />
                             Add PDP
                         </Link>
@@ -53,7 +53,7 @@ import { List, Plus, User } from 'lucide-vue-next';
                 </p>
                 <div class="mt-5 flex flex-wrap gap-2.5">
                     <Button variant="outline" as-child>
-                        <Link href="/pdps?create=1">
+                        <Link href="/pdps/new">
                             <Plus />
                             Create a PDP for a mentee
                         </Link>

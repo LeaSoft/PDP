@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Multi-select of users: chips (initials + name + ×) and a dropdown with search.
+// Select of users: chips (initials + name + ×) and a dropdown with search.
+// Several people by default; `single` keeps one (picking another replaces it).
 import { initials } from '@/utils/initials';
 import { ChevronDown, X } from 'lucide-vue-next';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -14,6 +15,13 @@ const props = defineProps<{
     disabled?: boolean;
     inputId?: string;
     placeholder?: string;
+    single?: boolean;
+    /** The current user: the search leaves them out, so they are offered as "you". */
+    me?: PickedUser | null;
+    /** Users not offered (e.g. the owner in the mentors list). */
+    excludeIds?: number[];
+    /** Label for aria and the chip remove button, e.g. "mentor". */
+    noun?: string;
 }>();
 const emit = defineEmits<{
     (e: 'update:modelValue', v: PickedUser[]): void;
@@ -34,7 +42,19 @@ function runSearch() {
         const my = ++seq;
         loading.value = true;
         try {
-            const list = await props.search(query.value.trim());
+            const q = query.value.trim();
+            const found = await props.search(q);
+            const me = props.me;
+            const meMatches =
+                me &&
+                (!q ||
+                    `${me.name ?? ''} ${me.email} you`
+                        .toLowerCase()
+                        .includes(q.toLowerCase()));
+            const list = [
+                ...(meMatches ? [me] : []),
+                ...found.filter((u) => u.id !== me?.id),
+            ].filter((u) => !(props.excludeIds ?? []).includes(u.id));
             if (my === seq) results.value = list;
         } catch {
             if (my === seq) results.value = [];
@@ -59,6 +79,11 @@ async function toggle() {
 const isPicked = (u: PickedUser) => props.modelValue.some((x) => x.id === u.id);
 
 function pick(u: PickedUser) {
+    if (props.single) {
+        emit('update:modelValue', [u]);
+        closeAndFocus();
+        return;
+    }
     if (isPicked(u)) {
         remove(u);
         return;
@@ -81,13 +106,19 @@ function pickFirst() {
     if (first) pick(first);
 }
 
+const isMe = (u: PickedUser) => !!props.me && u.id === props.me.id;
+
+function closeAndFocus() {
+    open.value = false;
+    rootRef.value?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+}
+
 // Esc closes only the dropdown, not the dialog around it
 function onEsc(e: KeyboardEvent) {
     if (!open.value) return;
     e.preventDefault();
     e.stopPropagation();
-    open.value = false;
-    rootRef.value?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+    closeAndFocus();
 }
 
 function onDocClick(e: MouseEvent) {
@@ -132,11 +163,14 @@ onBeforeUnmount(() => {
                         >{{ initials(u) }}</span
                     >
                     {{ u.name || u.email }}
+                    <small v-if="isMe(u)" class="text-xs text-muted-foreground"
+                        >(you)</small
+                    >
                     <button
                         v-if="!props.disabled"
                         type="button"
                         class="grid size-5 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground"
-                        :aria-label="`Remove mentor ${u.name || u.email}`"
+                        :aria-label="`Remove ${props.noun ?? 'mentor'} ${u.name || u.email}`"
                         @keydown.enter.stop
                         @keydown.space.stop
                         @click.stop="remove(u)"
@@ -189,6 +223,11 @@ onBeforeUnmount(() => {
                             <span class="font-medium">{{
                                 u.name || u.email
                             }}</span>
+                            <small
+                                v-if="isMe(u)"
+                                class="ml-1 text-xs text-muted-foreground"
+                                >(you)</small
+                            >
                             <span
                                 v-if="u.name"
                                 class="ml-2 text-xs text-muted-foreground"
@@ -198,7 +237,7 @@ onBeforeUnmount(() => {
                         <span
                             v-if="isPicked(u)"
                             class="text-xs text-muted-foreground"
-                            >Added</span
+                            >{{ props.single ? 'Selected' : 'Added' }}</span
                         >
                     </button>
                 </li>

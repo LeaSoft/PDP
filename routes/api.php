@@ -9,6 +9,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/pdps', [PdpController::class, 'index']);
     Route::get('/pdps/shared', [PdpController::class, 'shared']);
     Route::post('/pdps', [PdpController::class, 'store']);
+    Route::post('/pdps/{pdp}/publish', [PdpController::class, 'publish']);
     Route::post('/pdps/{pdp}/assign-curator', [PdpController::class, 'assignCurator']);
     Route::delete('/pdps/{pdp}/curators/{user}', [PdpController::class, 'removeCurator']);
     Route::get('/pdps/{pdp}', [PdpController::class, 'show']);

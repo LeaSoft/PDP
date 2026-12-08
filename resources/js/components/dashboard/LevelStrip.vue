@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
 
         <div class="flex items-center gap-2">
             <Button size="sm" as-child>
-                <Link href="/pdps?create=1">
+                <Link href="/pdps/new">
                     <Plus />
                     Add PDP
                 </Link>

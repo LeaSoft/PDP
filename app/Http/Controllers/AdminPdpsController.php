@@ -32,6 +32,8 @@ class AdminPdpsController extends Controller
                 DB::raw('COALESCE(SUM(CASE WHEN p.status = "pending" THEN 1 ELSE 0 END),0) as pending_entries_count'),
             ])
             ->join('users as uo', 'uo.id', '=', 'd.user_id')
+            // Drafts are private to their creator
+            ->where('d.is_draft', false)
             // first curator per PDP
             ->leftJoin(DB::raw('(
                 SELECT pc.pdp_id, MIN(pc.user_id) as curator_id

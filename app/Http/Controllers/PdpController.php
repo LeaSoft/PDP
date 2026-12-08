@@ -7,20 +7,27 @@ use App\Models\PdpSkill;
 use App\Models\PdpSkillCriterionProgress;
 use App\Models\PdpTemplate;
 use App\Models\User;
+use App\Services\NotificationService;
 use App\Services\PdpTemplateSyncService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PdpController extends Controller
 {
     public function index(Request $request)
     {
+        // Your drafts (user_id is their creator until publishing) only on request:
+        // the PDP list shows them; other screens (dashboard, tour, template assign) don't
         $pdps = Pdp::query()
             ->where('user_id', $request->user()->id)
+            ->when(! $request->boolean('with_drafts'), fn ($q) => $q->published())
             ->withCount('skills')
             ->orderByDesc('created_at')
             ->get();
+        $this->attachDraftPeople($pdps->all());
 
         return response()->json($pdps);
     }
@@ -51,6 +58,7 @@ class PdpController extends Controller
                             ->where('pdp_curators.user_id', $uid);
                     });
             })
+            ->published()
             ->with(['user:id,name,email'])
             ->orderByDesc('updated_at')
             ->limit(50)
@@ -194,6 +202,18 @@ class PdpController extends Controller
 
         $user = User::where('email', $data['email'])->firstOrFail();
 
+        // Draft: mentors are only remembered; they become curators on publishing
+        if ($pdp->is_draft) {
+            // Read-modify-write of the JSON list under a row lock: parallel calls don't lose each other
+            DB::transaction(function () use ($pdp, $user) {
+                $locked = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
+                $ids = $this->cleanMentorIds(array_merge($locked->draft_mentor_ids ?? [], [$user->id]), $locked->draft_owner_id ? (int) $locked->draft_owner_id : null);
+                $locked->update(['draft_mentor_ids' => $ids]);
+            });
+
+            return response()->json(['status' => 'ok', 'curator' => $user->only(['id', 'name', 'email'])]);
+        }
+
         // Do not allow duplicate or assigning the owner redundantly
         if ($user->id !== $pdp->user_id) {
             $pdp->curators()->syncWithoutDetaching([$user->id]);
@@ -206,6 +226,9 @@ class PdpController extends Controller
     {
         // Only owner can list curators
         abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        if ($pdp->is_draft) {
+            return response()->json($this->withDraftPeople($pdp)->getAttribute('draft_mentors'));
+        }
         $list = $pdp->curators()->select('users.id', 'users.name', 'users.email')->orderBy('users.name')->get();
 
         return response()->json($list);
@@ -242,90 +265,280 @@ class PdpController extends Controller
 
     public function store(Request $request)
     {
+        $me = (int) $request->user()->id;
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:20000'],
             'priority' => ['required', 'in:Low,Medium,High'],
             'eta' => ['nullable', 'string', 'max:255'],
             'status' => ['required', 'in:Planned,In Progress,Done,Blocked'],
+            'blocked_reason' => ['nullable', 'string', 'max:500', 'required_if:status,Blocked'],
             'template_keys' => ['nullable', 'array'],
             'template_keys.*' => ['string', 'starts_with:db-'],
+            // Skills picked per template: { "db-1": ["skill-key", ...] }; a template without an entry adds all its skills
+            'template_skills' => ['nullable', 'array'],
+            'template_skills.*' => ['array'],
+            'template_skills.*.*' => ['string'],
+            // Create page: a draft (only you see it) or a published PDP for "owner_id" with mentors
+            'draft' => ['sometimes', 'boolean'],
+            'owner_id' => ['nullable', 'integer', 'exists:users,id'],
+            'mentor_ids' => ['nullable', 'array'],
+            'mentor_ids.*' => ['integer', 'distinct', 'exists:users,id'],
+        ], [
+            'blocked_reason.required_if' => 'Describe why it is blocked',
         ]);
 
+        $isDraft = (bool) ($data['draft'] ?? false);
+        // The old Create PDP modal sends neither owner_id nor draft: a PDP for yourself
+        $peopleGiven = array_key_exists('owner_id', $data) || array_key_exists('mentor_ids', $data);
+        $ownerId = array_key_exists('owner_id', $data) ? ($data['owner_id'] !== null ? (int) $data['owner_id'] : null) : ($isDraft ? null : $me);
+        $mentorIds = $this->cleanMentorIds($data['mentor_ids'] ?? [], $ownerId);
+
+        if (! $isDraft && $peopleGiven) {
+            $this->assertPublishable($ownerId, $mentorIds, $me);
+        }
+
+        [$templateIds, $templatesById, $error] = $this->resolveTemplates($data['template_keys'] ?? []);
+        if ($error) {
+            return $error;
+        }
+
+        $pdp = DB::transaction(function () use ($data, $isDraft, $ownerId, $mentorIds, $me, $templateIds, $templatesById) {
+            $pdp = Pdp::create([
+                // A draft belongs to its creator until it is published
+                'user_id' => $isDraft ? $me : $ownerId,
+                'creator_id' => $me,
+                'title' => $data['title'],
+                'description' => $data['description'] ?? null,
+                'priority' => $data['priority'],
+                'eta' => $data['eta'] ?? null,
+                'status' => $data['status'],
+                'blocked_reason' => $data['status'] === 'Blocked' ? trim((string) ($data['blocked_reason'] ?? '')) : null,
+                'is_draft' => $isDraft,
+                'draft_owner_id' => $isDraft ? $ownerId : null,
+                'draft_mentor_ids' => $isDraft ? $mentorIds : null,
+            ]);
+
+            if (! $isDraft && $mentorIds) {
+                $pdp->curators()->syncWithoutDetaching($mentorIds);
+            }
+
+            $this->addTemplateSkills($pdp, $templateIds, $templatesById, $data['template_skills'] ?? null);
+
+            return $pdp;
+        });
+
+        if (! $isDraft) {
+            $this->notifyCreatedFor($pdp, $me);
+        }
+
+        return response()->json($this->withDraftPeople($pdp->fresh()->loadCount('skills')), Response::HTTP_CREATED);
+    }
+
+    /** Publish a draft: "PDP for" becomes the owner and the chosen mentors become curators. */
+    public function publish(Request $request, Pdp $pdp)
+    {
+        $me = (int) $request->user()->id;
+        abort_unless($pdp->is_draft && (int) $pdp->user_id === $me, Response::HTTP_FORBIDDEN);
+
+        if ($pdp->status === 'Blocked' && trim((string) $pdp->blocked_reason) === '') {
+            throw ValidationException::withMessages(['blocked_reason' => 'Describe why it is blocked']);
+        }
+        $ownerId = $pdp->draft_owner_id ? (int) $pdp->draft_owner_id : null;
+        // Mentors deleted since the draft was saved are dropped (draft_mentor_ids has no foreign key)
+        $mentorIds = $this->existingUserIds($this->cleanMentorIds($pdp->draft_mentor_ids ?? [], $ownerId));
+        $this->assertPublishable($ownerId, $mentorIds, $me);
+
+        DB::transaction(function () use ($pdp, $ownerId, $mentorIds) {
+            $pdp->update([
+                'user_id' => $ownerId,
+                'is_draft' => false,
+                'draft_owner_id' => null,
+                'draft_mentor_ids' => null,
+            ]);
+            $pdp->curators()->sync($mentorIds);
+        });
+
+        $this->notifyCreatedFor($pdp, $me);
+
+        return response()->json($pdp->fresh()->loadCount('skills'));
+    }
+
+    /** Only the ids of users that still exist, in the same order. */
+    private function existingUserIds(array $ids): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $found = User::query()->whereIn('id', $ids)->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return array_values(array_filter($ids, fn (int $id) => in_array($id, $found, true)));
+    }
+
+    /** Mentor ids without duplicates and without the owner (an owner is not their own mentor). */
+    private function cleanMentorIds(array $ids, ?int $ownerId): array
+    {
+        $out = [];
+        foreach ($ids as $id) {
+            $id = (int) $id;
+            if ($id > 0 && $id !== $ownerId && ! in_array($id, $out, true)) {
+                $out[] = $id;
+            }
+        }
+
+        return $out;
+    }
+
+    /** Publishing needs "PDP for", at least one mentor, and the creator must keep access. */
+    private function assertPublishable(?int $ownerId, array $mentorIds, int $me): void
+    {
+        $errors = [];
+        if (! $ownerId) {
+            $errors['owner_id'] = 'Choose who the PDP is for';
+        }
+        if (! $mentorIds) {
+            $errors['mentor_ids'] = 'Add at least one mentor';
+        } elseif ($ownerId && $ownerId !== $me && ! in_array($me, $mentorIds, true)) {
+            $errors['mentor_ids'] = 'Add yourself as a mentor or choose yourself in “PDP for”';
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /** Published templates by "db-<id>" keys; a 422 response when one is not available. */
+    private function resolveTemplates(array $templateKeys): array
+    {
         $templateIds = [];
-        foreach (($data['template_keys'] ?? []) as $templateKey) {
+        foreach ($templateKeys as $templateKey) {
             $id = (int) Str::after((string) $templateKey, 'db-');
             if ($id > 0) {
                 $templateIds[] = $id;
             }
         }
         $templateIds = array_values(array_unique($templateIds));
-
-        $templatesById = [];
-        if (! empty($templateIds)) {
-            $templates = PdpTemplate::query()
-                ->whereIn('id', $templateIds)
-                ->where('published', true)
-                ->get()
-                ->keyBy('id');
-
-            if ($templates->count() !== count($templateIds)) {
-                return response()->json([
-                    'message' => 'One or more selected templates are not available.',
-                ], Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-
-            $templatesById = $templates->all();
+        if (! $templateIds) {
+            return [[], [], null];
         }
 
-        $pdp = Pdp::create([
-            'user_id' => $request->user()->id,
-            'title' => $data['title'],
-            'description' => $data['description'] ?? null,
-            'priority' => $data['priority'],
-            'eta' => $data['eta'] ?? null,
-            'status' => $data['status'],
-        ]);
+        $templates = PdpTemplate::query()
+            ->whereIn('id', $templateIds)
+            ->where('published', true)
+            ->get()
+            ->keyBy('id');
 
-        if (! empty($templateIds)) {
-            $order = 0;
-            $existingTemplateSkillKeys = [];
+        if ($templates->count() !== count($templateIds)) {
+            return [[], [], response()->json([
+                'message' => 'One or more selected templates are not available.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY)];
+        }
 
-            foreach ($templateIds as $templateId) {
-                $template = $templatesById[$templateId] ?? null;
-                if (! $template instanceof PdpTemplate) {
+        return [$templateIds, $templates->all(), null];
+    }
+
+    /**
+     * Copies template skills into the PDP. A skill in several templates is added once.
+     * $picked: template key => skill keys to add; a template missing there adds all its skills.
+     */
+    private function addTemplateSkills(Pdp $pdp, array $templateIds, array $templatesById, ?array $picked): void
+    {
+        $maxOrder = PdpSkill::query()->where('pdp_id', $pdp->id)->max('order_column');
+        $order = $maxOrder === null ? 0 : (int) $maxOrder + 1;
+        $existingTemplateSkillKeys = [];
+
+        foreach ($templateIds as $templateId) {
+            $template = $templatesById[$templateId] ?? null;
+            if (! $template instanceof PdpTemplate) {
+                continue;
+            }
+            $wanted = is_array($picked) && array_key_exists('db-'.$templateId, $picked)
+                ? array_map('strval', (array) $picked['db-'.$templateId])
+                : null;
+
+            $templateData = (array) ($template->data ?? []);
+            $templateSkills = (array) ($templateData['skills'] ?? []);
+
+            foreach ($templateSkills as $idx => $skillData) {
+                $templateSkillKey = (string) ($skillData['key'] ?? ('idx-'.$idx));
+                if ($wanted !== null && ! in_array($templateSkillKey, $wanted, true)) {
                     continue;
                 }
-
-                $templateData = (array) ($template->data ?? []);
-                $templateSkills = (array) ($templateData['skills'] ?? []);
-
-                foreach ($templateSkills as $idx => $skillData) {
-                    $templateSkillKey = (string) ($skillData['key'] ?? ('idx-'.$idx));
-                    if (isset($existingTemplateSkillKeys[$templateSkillKey])) {
-                        continue;
-                    }
-                    $existingTemplateSkillKeys[$templateSkillKey] = true;
-
-                    PdpSkill::create([
-                        'pdp_id' => $pdp->id,
-                        'skill' => (string) ($skillData['skill'] ?? ''),
-                        'description' => $skillData['description'] ?? null,
-                        'criteria' => $skillData['criteria'] ?? null,
-                        'priority' => (string) ($skillData['priority'] ?? 'Medium'),
-                        'eta' => $skillData['eta'] ?? null,
-                        'status' => (string) ($skillData['status'] ?? 'Planned'),
-                        'order_column' => $order,
-                        'template_skill_key' => $templateSkillKey,
-                        'is_manual_override' => false,
-                    ]);
-
-                    $order++;
+                if (isset($existingTemplateSkillKeys[$templateSkillKey])) {
+                    continue;
                 }
+                $existingTemplateSkillKeys[$templateSkillKey] = true;
+
+                PdpSkill::create([
+                    'pdp_id' => $pdp->id,
+                    'skill' => (string) ($skillData['skill'] ?? ''),
+                    'description' => $skillData['description'] ?? null,
+                    'criteria' => $skillData['criteria'] ?? null,
+                    'priority' => (string) ($skillData['priority'] ?? 'Medium'),
+                    'eta' => $skillData['eta'] ?? null,
+                    'status' => (string) ($skillData['status'] ?? 'Planned'),
+                    'order_column' => $order,
+                    'template_skill_key' => $templateSkillKey,
+                    'is_manual_override' => false,
+                ]);
+
+                $order++;
             }
         }
+    }
 
-        return response()->json($pdp->fresh()->loadCount('skills'), Response::HTTP_CREATED);
+    /** Tells the owner when someone else created (published) a PDP for them. */
+    private function notifyCreatedFor(Pdp $pdp, int $creatorId): void
+    {
+        if ((int) $pdp->user_id === $creatorId) {
+            return;
+        }
+        $creator = User::query()->find($creatorId);
+        app(NotificationService::class)->send(
+            (int) $pdp->user_id,
+            'New PDP for you',
+            ($creator?->name ?: 'A mentor')." created the PDP “{$pdp->title}” for you.",
+            'info',
+            "/pdps/{$pdp->id}"
+        );
+    }
+
+    /** Adds "PDP for" and mentors chosen in a draft (names for the list and the draft banner). */
+    private function withDraftPeople(Pdp $pdp): Pdp
+    {
+        $this->attachDraftPeople([$pdp]);
+
+        return $pdp;
+    }
+
+    /**
+     * Sets draft_owner / draft_mentors on the drafts among $pdps, loading all the
+     * users in one query.
+     *
+     * @param  Pdp[]  $pdps
+     */
+    private function attachDraftPeople(array $pdps): void
+    {
+        $drafts = array_filter($pdps, fn (Pdp $p) => $p->is_draft);
+        if (! $drafts) {
+            return;
+        }
+        $ids = [];
+        foreach ($drafts as $p) {
+            if ($p->draft_owner_id) {
+                $ids[] = (int) $p->draft_owner_id;
+            }
+            foreach ($p->draft_mentor_ids ?? [] as $id) {
+                $ids[] = (int) $id;
+            }
+        }
+        $ids = array_values(array_unique($ids));
+        $users = $ids ? User::query()->whereIn('id', $ids)->get(['id', 'name', 'email'])->keyBy('id') : collect();
+        foreach ($drafts as $p) {
+            $p->setAttribute('draft_owner', $p->draft_owner_id ? $users->get((int) $p->draft_owner_id)?->only(['id', 'name', 'email']) : null);
+            $p->setAttribute('draft_mentors', collect($p->draft_mentor_ids ?? [])
+                ->map(fn ($id) => $users->get((int) $id)?->only(['id', 'name', 'email']))
+                ->filter()->values()->all());
+        }
     }
 
     public function update(Request $request, Pdp $pdp)
@@ -337,10 +550,37 @@ class PdpController extends Controller
             'priority' => ['sometimes', 'required', 'in:Low,Medium,High'],
             'eta' => ['nullable', 'string', 'max:255'],
             'status' => ['sometimes', 'required', 'in:Planned,In Progress,Done,Blocked'],
+            'blocked_reason' => ['nullable', 'string', 'max:500'],
+            // Draft only: "PDP for" and mentors chosen so far
+            'owner_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
+            'mentor_ids' => ['sometimes', 'array'],
+            'mentor_ids.*' => ['integer', 'distinct', 'exists:users,id'],
         ]);
+
+        // Blocked needs a reason when it becomes Blocked, and a given reason can't be
+        // removed; a PDP blocked before reasons existed stays editable. Other statuses drop it.
+        $status = $data['status'] ?? $pdp->status;
+        $reason = array_key_exists('blocked_reason', $data) ? trim((string) $data['blocked_reason']) : (string) $pdp->blocked_reason;
+        $hadReason = trim((string) $pdp->blocked_reason) !== '';
+        if ($status === 'Blocked' && $reason === '' && ($pdp->status !== 'Blocked' || $hadReason)) {
+            throw ValidationException::withMessages(['blocked_reason' => 'Describe why it is blocked']);
+        }
+        $data['blocked_reason'] = $status === 'Blocked' ? $reason : null;
+
+        $people = array_intersect_key($data, array_flip(['owner_id', 'mentor_ids']));
+        unset($data['owner_id'], $data['mentor_ids']);
+        if ($people) {
+            abort_unless($pdp->is_draft && (int) $pdp->user_id === (int) $request->user()->id, Response::HTTP_FORBIDDEN);
+            $ownerId = array_key_exists('owner_id', $people)
+                ? ($people['owner_id'] !== null ? (int) $people['owner_id'] : null)
+                : ($pdp->draft_owner_id ? (int) $pdp->draft_owner_id : null);
+            $data['draft_owner_id'] = $ownerId;
+            $data['draft_mentor_ids'] = $this->cleanMentorIds($people['mentor_ids'] ?? ($pdp->draft_mentor_ids ?? []), $ownerId);
+        }
+
         $pdp->update($data);
 
-        return response()->json($pdp);
+        return response()->json($this->withDraftPeople($pdp));
     }
 
     public function destroy(Request $request, Pdp $pdp)
@@ -364,6 +604,17 @@ class PdpController extends Controller
     {
         // Only owner can detach curators
         abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        if ($pdp->is_draft) {
+            DB::transaction(function () use ($pdp, $user) {
+                $locked = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
+                $locked->update(['draft_mentor_ids' => array_values(array_filter(
+                    array_map('intval', $locked->draft_mentor_ids ?? []),
+                    fn (int $id) => $id !== (int) $user->id
+                ))]);
+            });
+
+            return response()->noContent();
+        }
         // Prevent removing the owner even if somehow present
         if ($user->id === $pdp->user_id) {
             return response()->json(['message' => 'Cannot remove the owner from mentors'], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -457,8 +708,8 @@ class PdpController extends Controller
     // Transfer PDP to another user (no progress and no done checkmarks)
     public function transfer(Request $request, Pdp $pdp)
     {
-        // Only owner can share a copy
-        abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        // Only owner can share a copy; a draft is not shared before it is published
+        abort_unless($pdp->user_id === $request->user()->id && ! $pdp->is_draft, Response::HTTP_FORBIDDEN);
         $payload = $request->validate([
             'user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
@@ -505,7 +756,7 @@ class PdpController extends Controller
         foreach ($db as $tpl) {
             $data = (array) $tpl->data;
             $p = (array) ($data['pdp'] ?? []);
-            $skills = (array) ($data['skills'] ?? []);
+            $skills = array_values((array) ($data['skills'] ?? []));
             $list[] = [
                 'key' => 'db-'.$tpl->id,
                 'title' => $p['title'] ?? ($tpl->title ?: 'Template'),
@@ -513,6 +764,13 @@ class PdpController extends Controller
                 'priority' => (string) ($p['priority'] ?? 'Medium'),
                 'status' => (string) ($p['status'] ?? 'Planned'),
                 'skills_count' => count($skills),
+                // For "View skills" on the Create PDP page; keys match what store() copies
+                'skills' => array_map(fn ($sk, $idx) => [
+                    'key' => (string) ($sk['key'] ?? ('idx-'.$idx)),
+                    'skill' => (string) ($sk['skill'] ?? ''),
+                    'description' => $sk['description'] ?? null,
+                    'criteria' => $sk['criteria'] ?? null,
+                ], $skills, array_keys($skills)),
             ];
         }
 

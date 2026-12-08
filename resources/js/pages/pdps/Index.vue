@@ -16,7 +16,7 @@ import { formatKyivDateTime } from '@/utils/date';
 import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { Check, Download, Pencil } from 'lucide-vue-next';
+import { Check, Download, Lock, Pencil } from 'lucide-vue-next';
 import { computed, onMounted, reactive, ref, watch, type Ref } from 'vue';
 
 // Types
@@ -32,6 +32,12 @@ export type Pdp = {
     template_keys?: string[];
     /** Form only: mentors chosen in the PDP modal. */
     mentors?: { id: number; name?: string; email: string }[];
+    /** Required when the status is Blocked; shown next to the status. */
+    blocked_reason?: string | null;
+    /** A draft is visible only to its creator (who owns it until publishing). */
+    is_draft?: boolean;
+    draft_owner?: { id: number; name?: string; email: string } | null;
+    draft_mentors?: { id: number; name?: string; email: string }[];
 };
 
 export type PdpSkill = {
@@ -162,9 +168,10 @@ const pdpTabs = computed(() => [
 
 // "Close PDP" sets the status Done; a Done PDP is shown read-only until reopened.
 const isClosed = computed(() => selectedPdp.value?.status === 'Done');
+const isDraft = computed(() => !!selectedPdp.value?.is_draft);
 // Progress modal rights: owner writes entries, mentor approves/returns; none on a closed PDP
 const canWriteEntries = computed(
-    () => selectedPdpIsOwner.value && !isClosed.value,
+    () => selectedPdpIsOwner.value && !isClosed.value && !isDraft.value,
 );
 const canReviewEntries = computed(
     () => selectedPdpIsCurator.value && !isClosed.value,
@@ -654,7 +661,8 @@ async function http(url: string, options: RequestInit = {}) {
 
 // Loaders
 async function loadPdps() {
-    pdps.value = await http('/pdps.json');
+    // The PDP list shows your drafts too
+    pdps.value = await http('/pdps.json?with_drafts=1');
 }
 
 async function loadSharedPdps() {
@@ -914,6 +922,18 @@ const me = computed(
 // "PDP for" in the PDP modal: you for your own / new PDPs, else the PDP's owner
 const pdpModalOwner = computed(() => {
     const id = editingPdpId.value;
+    const draft = id
+        ? pdps.value.find((p) => p.id === id && p.is_draft)
+        : undefined;
+    if (draft) {
+        // "PDP for" of a draft is chosen in the modal; this is only its fallback
+        const o = draft.draft_owner;
+        return {
+            name: o ? o.name || o.email : 'Not chosen',
+            email: o?.email,
+            isMe: !o || o.id === me.value?.id,
+        };
+    }
     const shared = id ? sharedPdps.value.find((p) => p.id === id) : undefined;
     if (shared?.user) {
         return {
@@ -929,34 +949,71 @@ const pdpModalOwner = computed(() => {
     };
 });
 // Only the owner can change mentors (the API allows only them)
-const pdpModalCanEditMentors = computed(() => pdpModalOwner.value.isMe);
+const pdpModalIsDraft = computed(() =>
+    pdps.value.some((p) => p.id === editingPdpId.value && p.is_draft),
+);
+// Only the owner can change mentors (the API allows only them); for a draft, its creator
+const pdpModalCanEditMentors = computed(
+    () => pdpModalIsDraft.value || pdpModalOwner.value.isMe,
+);
+
+// Publish a draft: "PDP for" and the mentors start seeing it
+const publishingDraftId = ref<number | null>(null);
+async function publishDraft(p: Pdp) {
+    if (publishingDraftId.value) return;
+    publishingDraftId.value = p.id;
+    try {
+        await http(`/pdps/${p.id}/publish.json`, { method: 'POST' });
+        const who = [p.draft_owner, ...(p.draft_mentors ?? [])]
+            .filter((u, i, a) => u && a.findIndex((x) => x?.id === u.id) === i)
+            .map((u) => (u!.id === me.value?.id ? 'you' : u!.name || u!.email));
+        notifySuccess(`Published · visible to ${who.join(', ')}`);
+        await Promise.all([loadPdps(), loadSharedPdps()]);
+        if (selectedPdpId.value === p.id) {
+            if (pdps.value.some((x) => x.id === p.id)) await loadCurators(p.id);
+            else curators.value = [];
+        }
+    } catch (e) {
+        let msg = '';
+        try {
+            const body = JSON.parse(e instanceof Error ? e.message : '');
+            msg = Object.values(body?.errors ?? {})
+                .map((v) => (v as string[])[0])
+                .join('. ');
+            if (!msg) msg = body?.message ?? '';
+        } catch {
+            // not JSON
+        }
+        notifyError(
+            msg
+                ? `Can’t publish yet: ${msg}. Open “Edit draft” to fix it.`
+                : 'Couldn’t publish the draft. Try again.',
+        );
+    } finally {
+        publishingDraftId.value = null;
+    }
+}
 
 async function searchUsers(q: string): Promise<Curator[]> {
     const data = await http('/users.search.json?q=' + encodeURIComponent(q));
     return Array.isArray(data) ? data : [];
 }
 
+// "Add PDP" opens the Create PDP page
 function openCreatePdp() {
-    editingPdpId.value = null;
-    mentorsOnOpen = [];
-    pdpMentorsState.value = 'ready';
-    Object.assign(pdpForm, {
-        id: 0,
-        title: '',
-        description: '',
-        priority: 'Medium',
-        eta: '',
-        status: 'Planned',
-        template_keys: [],
-        mentors: [],
-    });
-    showPdpModal.value = true;
+    router.visit('/pdps/new');
 }
 
 function openEditPdp(p: Pdp) {
     editingPdpId.value = p.id;
     mentorsOnOpen = [];
-    Object.assign(pdpForm, { ...p, template_keys: [], mentors: [] });
+    Object.assign(pdpForm, {
+        ...p,
+        template_keys: [],
+        mentors: [],
+        blocked_reason: p.blocked_reason ?? '',
+        draft_owner: p.draft_owner ?? null,
+    });
     const own = pdps.value.some((x) => x.id === p.id);
     pdpMentorsState.value = own ? 'loading' : 'ready';
     showPdpModal.value = true;
@@ -1004,7 +1061,18 @@ async function savePdp() {
         priority: pdpForm.priority,
         eta: pdpForm.eta,
         status: pdpForm.status,
+        blocked_reason:
+            pdpForm.status === 'Blocked'
+                ? (pdpForm.blocked_reason ?? '')
+                : null,
     };
+    // Draft: "PDP for" and the whole mentor list go with the PUT (one atomic change)
+    const savingDraft = !!editingPdpId.value && pdpModalIsDraft.value;
+    if (savingDraft) {
+        payload.owner_id = pdpForm.draft_owner?.id ?? null;
+        if (pdpMentorsState.value === 'ready')
+            payload.mentor_ids = (pdpForm.mentors ?? []).map((m) => m.id);
+    }
     if (!editingPdpId.value) {
         payload.template_keys = Array.isArray(pdpForm.template_keys)
             ? pdpForm.template_keys
@@ -1019,8 +1087,10 @@ async function savePdp() {
     );
     if (!written) return;
     const pdpIdForMentors = editingId ?? written.result?.id;
-    // Only mentors the modal actually showed are changed (not when loading failed)
+    // Only mentors the modal actually showed are changed (not when loading failed);
+    // a draft's mentors were already saved with the PUT
     if (
+        !savingDraft &&
         pdpModalCanEditMentors.value &&
         pdpMentorsState.value === 'ready' &&
         pdpIdForMentors
@@ -1319,21 +1389,13 @@ onMounted(async () => {
             activeTab.value = 'Manage';
         }
     } catch {}
+    // Old links (/pdps?create=1) open the Create PDP page
+    if (wantCreate) {
+        router.visit('/pdps/new', { replace: true });
+        return;
+    }
     await Promise.all([loadPdps(), loadSharedPdps(), loadTemplateOptions()]);
     pdpsLoaded.value = true;
-    if (wantCreate) {
-        try {
-            const url = new URL(location.href);
-            url.searchParams.delete('create');
-            // Through Inertia, so page.url (sidebar highlight) follows the address bar
-            router.replace({
-                url: url.pathname + url.search + url.hash,
-                preserveState: true,
-                preserveScroll: true,
-            });
-        } catch {}
-        openCreatePdp();
-    }
     // Ensure unseen badges are available on initial page open (without deep links)
     if (!deepPdp) {
         await refreshUnseen();
@@ -1451,6 +1513,7 @@ async function refreshUnseen() {
                 :class="statusBadgeClass(selectedPdp.status)"
                 >{{ selectedPdp.status }}</span
             >
+            <span v-if="selectedPdp.is_draft">· Draft</span>
             <span>{{ selectedPdp.priority }} priority</span>
             <span v-if="selectedPdp.eta">· ETA {{ selectedPdp.eta }}</span>
             <span v-if="selectedPdpIsCurator && (selectedPdp as any).user">
@@ -1475,6 +1538,9 @@ async function refreshUnseen() {
                 :collapse-shared="collapseShared"
                 active-tab="Manage"
                 :unseen-by-pdp="unseenByPdp"
+                :me-id="me?.id ?? null"
+                :publishing-id="publishingDraftId"
+                @publishDraft="publishDraft"
                 @update:collapseOwned="(val) => (collapseOwned = val)"
                 @update:collapseShared="(val) => (collapseShared = val)"
                 @selectPdp="openPdpPage"
@@ -1485,6 +1551,61 @@ async function refreshUnseen() {
 
             <!-- PDP page -->
             <template v-else-if="selectedPdp">
+                <!-- Draft: visible only to its creator until published -->
+                <div
+                    v-if="isDraft"
+                    class="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-foreground dark:bg-amber-950/40"
+                    data-test="pdp-draft-banner"
+                >
+                    <Lock
+                        class="size-4 flex-none text-amber-700 dark:text-amber-300"
+                        aria-hidden="true"
+                    />
+                    <div class="min-w-0 flex-1">
+                        <b>This is a draft. Only you can see it.</b>
+                        After publishing, it’s visible to
+                        {{
+                            selectedPdp.draft_owner
+                                ? selectedPdp.draft_owner.id === me?.id
+                                    ? 'you'
+                                    : selectedPdp.draft_owner.name ||
+                                      selectedPdp.draft_owner.email
+                                : 'the person in “PDP for”'
+                        }}{{
+                            selectedPdp.draft_mentors?.length
+                                ? ' and the mentors'
+                                : ''
+                        }}.
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-lg bg-primary px-3 py-1.5 text-[13px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+                        :disabled="publishingDraftId === selectedPdp.id"
+                        title="The person in “PDP for” and the mentors will see the PDP."
+                        @click="publishDraft(selectedPdp)"
+                    >
+                        {{
+                            publishingDraftId === selectedPdp.id
+                                ? 'Publishing…'
+                                : 'Publish'
+                        }}
+                    </button>
+                </div>
+
+                <!-- Blocked: the reason, for the owner and the mentors -->
+                <div
+                    v-if="
+                        selectedPdp.status === 'Blocked' &&
+                        selectedPdp.blocked_reason
+                    "
+                    class="flex items-start gap-2 rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200"
+                    data-test="pdp-blocked-reason"
+                >
+                    <Lock class="mt-0.5 size-4 flex-none" aria-hidden="true" />
+                    <span class="min-w-0 break-words"
+                        ><b>Blocked:</b> {{ selectedPdp.blocked_reason }}</span
+                    >
+                </div>
                 <!-- Closed PDP (status Done): read-only until reopened -->
                 <div
                     v-if="isClosed"
@@ -1514,6 +1635,7 @@ async function refreshUnseen() {
                         :user-options="userOptions"
                         :options-ready="userOptionsFor === curatorEmail"
                         :read-only="isClosed"
+                        :hide-share="isDraft"
                         @assignCurator="assignCurator"
                         @shareToUser="shareToUser"
                         @removeCurator="removeCurator"
@@ -1531,10 +1653,12 @@ async function refreshUnseen() {
                             @click="openEditPdp(selectedPdp as any)"
                         >
                             <Pencil class="size-4" />
-                            Edit PDP
+                            {{ isDraft ? 'Edit draft' : 'Edit PDP' }}
                         </button>
                         <span
-                            v-if="selectedPdpIsEditable && !isClosed"
+                            v-if="
+                                selectedPdpIsEditable && !isClosed && !isDraft
+                            "
                             class="inline-flex items-center gap-1.5"
                         >
                             <button
@@ -1691,6 +1815,8 @@ async function refreshUnseen() {
                 :search-users="searchUsers"
                 @save="onPdpModalSave"
                 :mentors-state="pdpMentorsState"
+                :is-draft="pdpModalIsDraft"
+                :me="me ?? null"
                 :deleting="deletingPdp"
                 @confirm-delete="deletePdpFromModal"
             />

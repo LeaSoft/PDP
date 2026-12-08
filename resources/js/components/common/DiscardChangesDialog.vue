@@ -7,7 +7,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 
-defineProps<{ open: boolean }>();
+defineProps<{ open: boolean; title?: string; description?: string }>();
 const emit = defineEmits<{
     (e: 'update:open', v: boolean): void;
     (e: 'discard'): void;
@@ -22,10 +22,13 @@ const emit = defineEmits<{
         >
             <div class="px-5 pt-5 pr-12 pb-4" data-test="discard-dialog">
                 <DialogTitle class="text-lg font-semibold">
-                    Discard unsaved changes?
+                    {{ title ?? 'Discard unsaved changes?' }}
                 </DialogTitle>
                 <DialogDescription class="mt-3 text-sm text-muted-foreground">
-                    The changes you made in this window will be lost.
+                    {{
+                        description ??
+                        'The changes you made in this window will be lost.'
+                    }}
                 </DialogDescription>
             </div>
             <div class="flex justify-end gap-2 border-t px-5 py-4">
