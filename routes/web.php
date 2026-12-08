@@ -43,6 +43,10 @@ Route::get('pdps', function () {
 })->middleware(['auth', 'verified'])->name('pdps.index');
 
 // PDP templates page
+Route::get('pdps/new', function () {
+    return Inertia::render('pdps/Create');
+})->middleware(['auth', 'verified'])->name('pdps.create');
+
 Route::get('pdps/templates', function () {
     return Inertia::render('pdps/Templates');
 })->middleware(['auth', 'verified'])->name('pdps.templates');
@@ -83,6 +87,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Manual sync trigger for templates (owner only)
     Route::post('/pdps/templates/{key}/sync.json', [PdpController::class, 'syncTemplate']);
     Route::post('/pdps.json', [PdpController::class, 'store']);
+    Route::post('/pdps/{pdp}/publish.json', [PdpController::class, 'publish']);
     Route::post('/pdps/{pdp}/assign-curator.json', [PdpController::class, 'assignCurator']);
     Route::get('/pdps/{pdp}/curators.json', [PdpController::class, 'curators']);
     Route::delete('/pdps/{pdp}/curators/{user}.json', [PdpController::class, 'removeCurator']);

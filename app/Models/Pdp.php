@@ -21,11 +21,18 @@ class Pdp extends Model
         'eta',
         'status',
         'template_id',
+        'creator_id',
+        'is_draft',
+        'draft_owner_id',
+        'draft_mentor_ids',
+        'blocked_reason',
     ];
 
     protected $casts = [
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
+        'is_draft' => 'boolean',
+        'draft_mentor_ids' => 'array',
     ];
 
     public function user(): BelongsTo
@@ -48,6 +55,12 @@ class Pdp extends Model
         // Consider PDP finalized when status is 'Done'.
         // Can be extended to include other statuses if business rules change.
         return $this->status === 'Done';
+    }
+
+    /** Published PDPs only: drafts are visible to their creator alone. */
+    public function scopePublished($query)
+    {
+        return $query->where('is_draft', false);
     }
 
     public function curators(): BelongsToMany

@@ -36,6 +36,10 @@ const props = defineProps<{
     /** Delete request is running. */
     deleting?: boolean;
     searchUsers: (q: string) => Promise<PickedUser[]>;
+    /** Editing a draft: "PDP for" is chosen here and mentors may stay empty. */
+    isDraft?: boolean;
+    /** The current user, offered as "you" in the people pickers. */
+    me?: PickedUser | null;
 }>();
 const emit = defineEmits<{
     (e: 'update:open', v: boolean): void;
@@ -52,7 +56,27 @@ const localForm = reactive<Pdp>({
     status: 'Planned',
     template_keys: [],
     mentors: [],
+    blocked_reason: '',
+    draft_owner: null,
 });
+
+const REASON_MAX = 500;
+
+// Draft "PDP for" as the picker's list (one person)
+const ownerModel = computed<PickedUser[]>({
+    get: () => (localForm.draft_owner ? [localForm.draft_owner] : []),
+    set: (list) => {
+        localForm.draft_owner = list[0] ?? null;
+        // An owner is not their own mentor
+        if (localForm.draft_owner)
+            localForm.mentors = (localForm.mentors ?? []).filter(
+                (m) => m.id !== localForm.draft_owner!.id,
+            );
+    },
+});
+const draftOwnerIsMe = computed(
+    () => !!localForm.draft_owner && localForm.draft_owner.id === props.me?.id,
+);
 
 const confirmingDelete = ref(false);
 const submitted = ref(false);
@@ -109,19 +133,46 @@ const titleError = computed(() => {
         return `The plan name must not be greater than ${TITLE_MAX} characters`;
     return '';
 });
+// A reason is needed when the PDP becomes Blocked, and a given one can't be removed;
+// a PDP blocked before reasons existed can still be edited without one (as on the server)
+const blockedReasonRequired = computed(
+    () =>
+        localForm.status === 'Blocked' &&
+        (props.form.status !== 'Blocked' ||
+            !!String(props.form.blocked_reason ?? '').trim()),
+);
+const blockedError = computed(() =>
+    submitted.value &&
+    blockedReasonRequired.value &&
+    !String(localForm.blocked_reason ?? '').trim()
+        ? 'Describe why it is blocked'
+        : '',
+);
+// A draft can be saved without mentors; they are required to publish
 const mentorsError = computed(() =>
     submitted.value &&
+    !props.isDraft &&
     mentorsEditable.value &&
     !(localForm.mentors ?? []).length
         ? 'Add at least one mentor'
         : '',
 );
 
-const mentorsHint = computed(() =>
-    props.owner.isMe
+const mentorsHint = computed(() => {
+    if (props.isDraft) {
+        const own = localForm.draft_owner;
+        if (!own)
+            return 'They approve progress entries. You can add several mentors.';
+        if (draftOwnerIsMe.value)
+            return 'They approve your progress entries. You can add several mentors.';
+        return (localForm.mentors ?? []).some((m) => m.id === props.me?.id)
+            ? 'The PDP will appear in your Mentees’ PDPs.'
+            : 'Add yourself as a mentor: you created this PDP and need to keep access to it.';
+    }
+    return props.owner.isMe
         ? 'They approve your progress entries. You can add several mentors.'
-        : 'They approve progress entries. You can add several mentors.',
-);
+        : 'They approve progress entries. You can add several mentors.';
+});
 
 watch(
     () => props.open,
@@ -132,6 +183,8 @@ watch(
                 ? [...props.form.template_keys]
                 : [];
             localForm.mentors = [...(props.form.mentors ?? [])];
+            localForm.blocked_reason = props.form.blocked_reason ?? '';
+            localForm.draft_owner = props.form.draft_owner ?? null;
             mentorsBaseline.value = mentorIds(localForm.mentors);
             localForm.eta = toIsoDate(props.form.eta);
             etaTouched.value = false;
@@ -167,7 +220,7 @@ function save() {
     )
         return;
     submitted.value = true;
-    if (titleError.value || mentorsError.value) return;
+    if (titleError.value || mentorsError.value || blockedError.value) return;
     const eta = etaTouched.value ? localForm.eta : (props.form.eta ?? '');
     emit('save', {
         ...localForm,
@@ -191,7 +244,13 @@ function doDelete() {
             >
                 <DialogHeader>
                     <DialogTitle>
-                        {{ props.editingId ? 'Edit PDP' : 'Create PDP' }}
+                        {{
+                            props.isDraft
+                                ? 'Edit draft'
+                                : props.editingId
+                                  ? 'Edit PDP'
+                                  : 'Create PDP'
+                        }}
                     </DialogTitle>
                 </DialogHeader>
             </div>
@@ -199,25 +258,49 @@ function doDelete() {
             <div class="px-6 py-4">
                 <div class="grid grid-cols-1 gap-x-4 gap-y-4 md:grid-cols-2">
                     <div>
-                        <div class="mb-1.5 block text-sm font-semibold">
-                            PDP for
-                        </div>
-                        <div
-                            class="flex min-h-[42px] items-center gap-2 rounded-md bg-muted px-3 text-sm"
-                            :title="props.owner.email"
-                        >
-                            <span
-                                class="grid size-6 shrink-0 place-items-center rounded-full border bg-background text-[10px] font-semibold"
-                                aria-hidden="true"
-                                >{{ initials(props.owner) }}</span
+                        <template v-if="props.isDraft">
+                            <label
+                                for="pdp-owner"
+                                class="mb-1.5 block text-sm font-semibold"
+                                >PDP for</label
                             >
-                            <span class="truncate">{{ props.owner.name }}</span>
-                            <small
-                                v-if="props.owner.isMe"
-                                class="text-xs text-muted-foreground"
-                                >(you)</small
+                            <MentorsPicker
+                                v-model="ownerModel"
+                                input-id="pdp-owner"
+                                single
+                                noun="person"
+                                placeholder="Select a person"
+                                :me="props.me"
+                                :search="props.searchUsers"
+                                :disabled="busy"
+                            />
+                            <p class="mt-1 text-xs text-muted-foreground">
+                                The person who will work on this PDP
+                            </p>
+                        </template>
+                        <template v-else>
+                            <div class="mb-1.5 block text-sm font-semibold">
+                                PDP for
+                            </div>
+                            <div
+                                class="flex min-h-[42px] items-center gap-2 rounded-md bg-muted px-3 text-sm"
+                                :title="props.owner.email"
                             >
-                        </div>
+                                <span
+                                    class="grid size-6 shrink-0 place-items-center rounded-full border bg-background text-[10px] font-semibold"
+                                    aria-hidden="true"
+                                    >{{ initials(props.owner) }}</span
+                                >
+                                <span class="truncate">{{
+                                    props.owner.name
+                                }}</span>
+                                <small
+                                    v-if="props.owner.isMe"
+                                    class="text-xs text-muted-foreground"
+                                    >(you)</small
+                                >
+                            </div>
+                        </template>
                     </div>
                     <div>
                         <label
@@ -226,7 +309,7 @@ function doDelete() {
                         >
                             Mentors
                             <span
-                                v-if="props.canEditMentors"
+                                v-if="props.canEditMentors && !props.isDraft"
                                 class="text-destructive"
                                 aria-hidden="true"
                                 >*</span
@@ -236,6 +319,16 @@ function doDelete() {
                             <MentorsPicker
                                 v-model="localForm.mentors as PickedUser[]"
                                 input-id="pdp-mentors"
+                                :me="
+                                    props.isDraft && !draftOwnerIsMe
+                                        ? props.me
+                                        : null
+                                "
+                                :exclude-ids="
+                                    localForm.draft_owner
+                                        ? [localForm.draft_owner.id]
+                                        : []
+                                "
                                 :search="props.searchUsers"
                                 :invalid="!!mentorsError"
                                 :disabled="busy || !mentorsEditable"
@@ -380,6 +473,44 @@ function doDelete() {
                                 Completed with “Close PDP”.
                             </p>
                         </div>
+                    </div>
+
+                    <div
+                        v-if="localForm.status === 'Blocked'"
+                        class="md:col-span-2"
+                    >
+                        <label
+                            for="pdp-blocked"
+                            class="mb-1.5 block text-sm font-semibold"
+                        >
+                            Why is it blocked?
+                            <span
+                                v-if="blockedReasonRequired"
+                                class="text-destructive"
+                                aria-hidden="true"
+                                >*</span
+                            >
+                        </label>
+                        <textarea
+                            id="pdp-blocked"
+                            v-model="localForm.blocked_reason"
+                            rows="2"
+                            :maxlength="REASON_MAX"
+                            class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
+                            :class="blockedError ? 'border-destructive' : ''"
+                            :aria-invalid="!!blockedError || undefined"
+                            placeholder="e.g. Waiting for access to the client project"
+                        ></textarea>
+                        <p class="mt-1 text-xs text-muted-foreground">
+                            Shown next to the status to the owner and the
+                            mentors.
+                        </p>
+                        <p
+                            v-if="blockedError"
+                            class="mt-1 text-xs text-destructive"
+                        >
+                            {{ blockedError }}
+                        </p>
                     </div>
 
                     <div class="md:col-span-2">

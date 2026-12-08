@@ -17,6 +17,8 @@ class ProfessionalLevelService
         $count = DB::table('pdp_skills')
             ->join('pdps', 'pdps.id', '=', 'pdp_skills.pdp_id')
             ->where('pdps.user_id', $user->id)
+            // A draft belongs to its creator only until publishing (it may be for someone else)
+            ->where('pdps.is_draft', false)
             ->where('pdp_skills.status', 'Done')
             ->count();
 

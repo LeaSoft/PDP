@@ -24,9 +24,9 @@ class AdminDashboardController extends Controller
             ->count('user_id');
 
         // PDPs
-        $totalPdps = DB::table('pdps')->count();
+        $totalPdps = DB::table('pdps')->where('is_draft', false)->count();
         // Consider PDP "active" when not finalized (status != 'Done')
-        $activePdps = DB::table('pdps')->where('status', '!=', 'Done')->count();
+        $activePdps = DB::table('pdps')->where('is_draft', false)->where('status', '!=', 'Done')->count();
 
         // Entries (progress entries)
         $totalPendingEntries = DB::table('pdp_skill_criterion_progress')
