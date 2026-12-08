@@ -6,15 +6,27 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { urlIsActive } from '@/lib/utils';
+import { activeNavHref, pathOf, toUrl } from '@/lib/utils';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 
-defineProps<{
+import { computed } from 'vue';
+
+const props = defineProps<{
     items: NavItem[];
 }>();
 
 const page = usePage();
+// One highlighted item: nested pages (/pdps/5) highlight their section (PDP List)
+const activeHref = computed(() =>
+    activeNavHref(
+        props.items.map((i) => i.href),
+        page.url,
+    ),
+);
+function isActive(item: NavItem) {
+    return pathOf(toUrl(item.href)) === activeHref.value;
+}
 </script>
 
 <template>
@@ -27,7 +39,7 @@ const page = usePage();
             >
                 <SidebarMenuButton
                     as-child
-                    :is-active="urlIsActive(item.href, page.url)"
+                    :is-active="isActive(item)"
                     :tooltip="item.title"
                 >
                     <Link :href="item.href">

@@ -484,6 +484,8 @@ async function saveCuratorComment(id: number) {
         );
         progressState.editingCommentId = null;
         await loadProgressEntries();
+        // The comment returns the entry (status rejected): update the approvals badge
+        await refreshPendingApprovalsCount();
     } catch (e: any) {
         notifyError('Failed to save comment: ' + (e?.message || 'Error'));
     }

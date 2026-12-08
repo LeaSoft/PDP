@@ -13,6 +13,7 @@ import {
     useSidebar,
 } from '@/components/ui/sidebar';
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
+import { fetchJson } from '@/lib/csrf';
 import { urlIsActive } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import { edit as settings } from '@/routes/settings';
@@ -29,9 +30,31 @@ import {
     List,
     Settings,
     Shield,
+    Users,
 } from 'lucide-vue-next';
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import AppLogo from './AppLogo.vue';
+
+// Mentees List is shown to mentors only. Cached per tab so the item does not flicker on navigation.
+const CURATOR_STATUS_CACHE_KEY = 'pdp:is_curator';
+
+function readCuratorStatusCache(): boolean {
+    try {
+        return sessionStorage.getItem(CURATOR_STATUS_CACHE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+function writeCuratorStatusCache(value: boolean) {
+    try {
+        sessionStorage.setItem(CURATOR_STATUS_CACHE_KEY, value ? '1' : '0');
+    } catch {
+        // Ignore storage errors; runtime state still works.
+    }
+}
+
+const isCurator = ref(readCuratorStatusCache());
 
 const { start: startTour } = useTour();
 const page = usePage<{
@@ -56,12 +79,22 @@ const mainNavItems = computed<NavItem[]>(() => {
             icon: List,
             badge: pendingApprovalsCount.value,
         },
-        {
-            title: 'Skill Templates',
-            href: '/pdps/templates',
-            icon: Layers,
-        },
     ];
+
+    // Until PDP List has its Mentees tab (task 6.2), mentors open their mentees here
+    if (isCurator.value) {
+        items.push({
+            title: 'Mentees List',
+            href: '/curator/mentees',
+            icon: Users,
+        });
+    }
+
+    items.push({
+        title: 'Skill Templates',
+        href: '/pdps/templates',
+        icon: Layers,
+    });
 
     if (isModerator.value) {
         items.push({
@@ -85,9 +118,22 @@ const mainNavItems = computed<NavItem[]>(() => {
 
 const settingsActive = computed(() => urlIsActive(settings(), page.url));
 
+// Only mentors have entries to approve, so the count is loaded for them only
+async function checkCuratorStatus() {
+    try {
+        const shared = await fetchJson('/pdps.shared.json');
+        const next = Array.isArray(shared) && shared.length > 0;
+        isCurator.value = next;
+        writeCuratorStatusCache(next);
+        if (next) await loadPendingApprovalsCount();
+    } catch {
+        // Keep the cached value on a transient failure
+        if (isCurator.value) await loadPendingApprovalsCount();
+    }
+}
+
 onMounted(() => {
-    // Non-mentors get 0, so no separate curator check is needed
-    loadPendingApprovalsCount();
+    checkCuratorStatus();
 });
 
 const { state: sidebarState, toggleSidebar } = useSidebar();
