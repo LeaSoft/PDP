@@ -1,6 +1,8 @@
 <template>
     <!-- Wrapped: the sidebar button shrinks direct svg children to size-4. -->
-    <div class="size-10 shrink-0 group-data-[collapsible=icon]:size-8">
+    <div
+        class="size-10 shrink-0 group-data-[collapsible=icon]:size-8 dark:brightness-150"
+    >
         <!-- The square viewBox frames the mark above the wordmark in the shared logo (as on the login page). -->
         <svg
             viewBox="293 126 588 588"

@@ -90,8 +90,7 @@ function rowClass(r: Row) {
 <template>
     <Head title="Admin · PDPs" />
     <AdminLayout>
-        <div class="mb-4 flex items-center justify-between">
-            <h1 class="text-lg font-semibold">PDPs</h1>
+        <div class="mb-4 flex items-center justify-end">
             <div class="flex items-center gap-2 text-xs">
                 <label
                     >Status

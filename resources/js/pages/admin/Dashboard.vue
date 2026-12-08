@@ -124,8 +124,7 @@ function rowToneClass(tone: MetricRow['tone']) {
     <Head title="Admin panel" />
     <AdminLayout>
         <div class="mx-auto max-w-7xl px-4 pt-6 md:px-6 md:pt-8">
-            <div class="mb-8 flex items-center justify-between">
-                <h1 class="text-xl font-semibold">Admin — Global Overview</h1>
+            <div class="mb-8 flex items-center justify-end">
                 <button
                     class="rounded-md border px-3 py-1 text-sm"
                     @click="load"

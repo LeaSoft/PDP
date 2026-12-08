@@ -2,17 +2,8 @@
 import StartingLevelDialog from '@/components/StartingLevelDialog.vue';
 import Toaster from '@/components/ui/Toaster.vue';
 import AppSidebarLayout from '@/layouts/app/AppSidebarLayout.vue';
-import type { BreadcrumbItemType } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
-
-interface Props {
-    breadcrumbs?: BreadcrumbItemType[];
-}
-
-withDefaults(defineProps<Props>(), {
-    breadcrumbs: () => [],
-});
 
 type AdminTab = {
     label: string;
@@ -41,7 +32,10 @@ function isTabActive(href: string): boolean {
 
 <template>
     <!-- Reuse the unified sidebar layout to avoid duplicate shells/overlapping -->
-    <AppSidebarLayout :breadcrumbs="breadcrumbs">
+    <AppSidebarLayout
+        title="Admin panel"
+        description="Users, levels, progress entries, mentors and PDPs of the whole company."
+    >
         <div class="space-y-4 p-6">
             <nav
                 class="inline-flex w-full flex-wrap gap-2 rounded-lg border border-border/70 bg-muted/20 p-1 dark:border-border/60 dark:bg-muted/10"

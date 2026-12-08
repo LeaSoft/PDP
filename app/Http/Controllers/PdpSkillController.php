@@ -144,7 +144,7 @@ class PdpSkillController extends Controller
                 'Progress confirmed',
                 "The mentor has confirmed your progress in the skill: {$skill->skill}",
                 'success',
-                "/pdps?pdp={$pdp->id}&skill={$skill->id}&criterion={$index}&entry={$entry->id}"
+                "/pdps/{$pdp->id}?skill={$skill->id}&criterion={$index}&entry={$entry->id}"
             );
         }
 
@@ -173,7 +173,7 @@ class PdpSkillController extends Controller
                 'New comment from the mentor',
                 "The mentor left a comment on the progress: {$skill->skill}",
                 'comment',
-                "/pdps?pdp={$pdp->id}&skill={$skill->id}&criterion={$index}&entry={$entry->id}"
+                "/pdps/{$pdp->id}?skill={$skill->id}&criterion={$index}&entry={$entry->id}"
             );
         }
 

@@ -1,22 +1,22 @@
 <script setup lang="ts">
-import Heading from '@/components/Heading.vue';
 import AnnexTab from '@/components/pdps/AnnexTab.vue';
 import ManageTab from '@/components/pdps/ManageTab.vue';
 import PdpFormModal from '@/components/pdps/modals/PdpFormModal.vue';
 import SkillFormModal from '@/components/pdps/modals/SkillFormModal.vue';
+import PdpMentorsBar from '@/components/pdps/PdpMentorsBar.vue';
 import PdpsLists from '@/components/pdps/PdpsLists.vue';
 import { confirmDialog } from '@/composables/useConfirm';
 import { useEscapableModal } from '@/composables/useEscapableModal';
-import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import { getJsPdfCtor } from '@/composables/usePdfExport';
+import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { type BreadcrumbItem } from '@/types';
 import { parseCriteriaItems } from '@/utils/criteria';
 import { formatKyivDateTime } from '@/utils/date';
 import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { Check, Download, Pencil } from 'lucide-vue-next';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 
 // Types
@@ -57,13 +57,6 @@ interface Curator {
     email: string;
 }
 
-const breadcrumbsItems = computed<BreadcrumbItem[]>(() => [
-    {
-        title: activeTab.value === 'Annex' ? 'Annex List' : 'PDP List',
-        href: activeTab.value === 'Annex' ? '/pdps?tab=annex' : '/pdps',
-    },
-]);
-
 // State
 const pdps = ref<Pdp[]>([]);
 const sharedPdps = ref<Pdp[]>([]);
@@ -95,8 +88,121 @@ watch(collapseShared, (v) => {
     } catch {}
 });
 
+// /pdps/{id} renders this page as one PDP (Skills / Progress & Annex tabs);
+// /pdps is the list, and a card click opens the PDP page.
+const props = defineProps<{ pdpId?: number | null }>();
+const isPdpPage = computed(() => Boolean(props.pdpId));
+// Set once the PDP lists have loaded, so "not found" is not shown while loading.
+const pdpsLoaded = ref(false);
+
 // Tabs
 const activeTab = ref<'Manage' | 'Annex'>('Manage');
+
+function openPdpPage(id: number) {
+    router.visit(`/pdps/${id}`);
+}
+
+async function switchTab(tab: 'Manage' | 'Annex') {
+    if (activeTab.value === tab) return;
+    activeTab.value = tab;
+    try {
+        const url = new URL(location.href);
+        if (tab === 'Annex') url.searchParams.set('tab', 'annex');
+        else url.searchParams.delete('tab');
+        ['skill', 'criterion', 'entry'].forEach((k) =>
+            url.searchParams.delete(k),
+        );
+        router.replace({
+            url: url.pathname + url.search,
+            preserveState: true,
+            preserveScroll: true,
+        });
+    } catch {}
+    const id = selectedPdpId.value;
+    if (!id) return;
+    if (tab === 'Annex') await loadAnnex(id);
+    else await loadSkills(id);
+}
+
+const pageTitle = computed(() => {
+    if (!isPdpPage.value) return 'PDP List';
+    if (selectedPdp.value) return selectedPdp.value.title;
+    return pdpsLoaded.value ? 'PDP not found' : 'PDP';
+});
+const pageDescription = computed(() =>
+    isPdpPage.value
+        ? selectedPdp.value?.description || undefined
+        : 'PDP is a plan that contains a list of skills/tasks to achieve. Open a PDP to work with its skills, progress entries and annex.',
+);
+const pdpTabs = computed(() => [
+    {
+        key: 'Manage' as const,
+        label: 'Skills',
+        count: skills.value.length || selectedPdp.value?.skills_count || 0,
+    },
+    { key: 'Annex' as const, label: 'Progress & Annex', count: null },
+]);
+
+// "Close PDP" sets the status Done; a Done PDP is shown read-only until reopened.
+const isClosed = computed(() => selectedPdp.value?.status === 'Done');
+
+async function setPdpStatus(status: 'Done' | 'In Progress') {
+    const id = selectedPdpId.value;
+    if (!id) return;
+    await http(`/pdps/${id}.json`, {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+    });
+    await loadPdps();
+    await loadSharedPdps();
+}
+
+async function closePdp() {
+    const p = selectedPdp.value;
+    if (!p) return;
+    let total = 0;
+    let done = 0;
+    for (const sk of skills.value) {
+        for (const c of parseCriteriaItems(sk.criteria)) {
+            total++;
+            if (c.done) done++;
+        }
+    }
+    const skillsDone = skills.value.filter((x) => x.status === 'Done').length;
+    const notAll =
+        done < total
+            ? ' Not all win criteria are done; you can still close it, for example when the goals changed.'
+            : '';
+    const ok = await confirmDialog(
+        `Close “${p.title}”? ${done} / ${total} criteria closed, ${skillsDone} / ${skills.value.length} skills done.${notAll} The PDP gets the status Done and becomes read-only. You can reopen it later.`,
+    );
+    if (!ok) return;
+    try {
+        await setPdpStatus('Done');
+        notifySuccess('PDP closed');
+    } catch (e: any) {
+        notifyError('Failed to close the PDP: ' + (e?.message || 'Error'));
+    }
+}
+
+async function reopenPdp() {
+    try {
+        await setPdpStatus('In Progress');
+        notifySuccess('PDP reopened');
+    } catch (e: any) {
+        notifyError('Failed to reopen the PDP: ' + (e?.message || 'Error'));
+    }
+}
+
+function statusBadgeClass(status: string) {
+    if (status === 'Done')
+        return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300';
+    if (status === 'In Progress')
+        return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300';
+    if (status === 'Blocked')
+        return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300';
+    return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
+}
 const { refreshPendingApprovalsCount } = usePendingApprovalsCount();
 
 // Annex state
@@ -491,8 +597,12 @@ async function loadTemplateOptions() {
     }
 }
 
+// False until the open PDP's skills arrive, so the page does not flash "No skills"
+const skillsLoaded = ref(false);
+
 async function loadSkills(pdpId: number) {
     skills.value = await http(`/pdps/${pdpId}/skills.json`);
+    skillsLoaded.value = true;
     // Refresh unseen indicators after skills loaded
     await refreshUnseen();
 }
@@ -709,21 +819,6 @@ async function downloadCurrentPdpAnnex() {
     doc.save(name);
 }
 
-function selectPdp(id: number) {
-    selectedPdpId.value = id;
-    // Load curators only for owned PDPs
-    if (pdps.value.some((p) => p.id === id)) {
-        loadCurators(id);
-    } else {
-        curators.value = [];
-    }
-    if (activeTab.value === 'Manage') {
-        loadSkills(id);
-    } else {
-        loadAnnex(id);
-    }
-}
-
 // PDP modal
 function openCreatePdp() {
     editingPdpId.value = null;
@@ -767,6 +862,11 @@ async function savePdp() {
         await http(`/pdps/${editingPdpId.value}.json`, { method: 'PUT', body });
     } else {
         const created = await http('/pdps.json', { method: 'POST', body });
+        if (!isPdpPage.value) {
+            showPdpModal.value = false;
+            router.visit(`/pdps/${created.id}`);
+            return;
+        }
         selectedPdpId.value = created.id;
     }
     showPdpModal.value = false;
@@ -785,6 +885,10 @@ async function deletePdpById(id: number) {
     if (editingPdpId.value === id) {
         showPdpModal.value = false;
         editingPdpId.value = null;
+    }
+    if (isPdpPage.value && selectedPdpId.value === id) {
+        router.visit('/pdps');
+        return;
     }
     if (selectedPdpId.value === id) selectedPdpId.value = null;
     await loadPdps();
@@ -888,16 +992,6 @@ const selectedPdpIsEditable = computed(
     () => selectedPdpIsOwner.value || selectedPdpIsCurator.value,
 );
 
-function selectPdpFromShared(id: number) {
-    selectedPdpId.value = id;
-    curators.value = [];
-    if (activeTab.value === 'Manage') {
-        loadSkills(id);
-    } else {
-        loadAnnex(id);
-    }
-}
-
 // Search query for the mentor / share pickers in ManageTab; an empty query lists the first users
 const curatorEmail = ref('');
 const userOptions = ref<Curator[]>([]);
@@ -989,8 +1083,23 @@ onMounted(async () => {
         const params = new URLSearchParams(location.search);
         wantCreate = params.get('create') === '1';
         const tab = params.get('tab')?.toLowerCase();
-        if (tab === 'annex') activeTab.value = 'Annex';
-        const p = parseInt(params.get('pdp') || '', 10);
+        const oldPdp = parseInt(params.get('pdp') || '', 10);
+        if (!isPdpPage.value && Number.isFinite(oldPdp) && oldPdp > 0) {
+            // Old links (/pdps?tab=annex&pdp=…, notifications, bookmarks) open the PDP page
+            const next = new URLSearchParams();
+            if (tab === 'annex') next.set('tab', 'annex');
+            for (const k of ['skill', 'criterion', 'entry']) {
+                const v = params.get(k);
+                if (v != null) next.set(k, v);
+            }
+            const qs = next.toString();
+            router.visit(`/pdps/${oldPdp}${qs ? '?' + qs : ''}`, {
+                replace: true,
+            });
+            return;
+        }
+        if (isPdpPage.value && tab === 'annex') activeTab.value = 'Annex';
+        const p = isPdpPage.value ? Number(props.pdpId) : NaN;
         const s = parseInt(params.get('skill') || '', 10);
         const c = parseInt(params.get('criterion') || '', 10);
         deepPdp = Number.isFinite(p) && p > 0 ? p : null;
@@ -1002,6 +1111,7 @@ onMounted(async () => {
         }
     } catch {}
     await Promise.all([loadPdps(), loadSharedPdps(), loadTemplateOptions()]);
+    pdpsLoaded.value = true;
     if (wantCreate) {
         try {
             const url = new URL(location.href);
@@ -1019,6 +1129,12 @@ onMounted(async () => {
     if (!deepPdp) {
         await refreshUnseen();
     }
+    // No such PDP, or no access: the page says so
+    if (
+        deepPdp &&
+        ![...pdps.value, ...sharedPdps.value].some((x) => x.id === deepPdp)
+    )
+        return;
     if (deepPdp) {
         selectedPdpId.value = deepPdp;
         // Load curators only for owned PDPs
@@ -1102,121 +1218,215 @@ async function refreshUnseen() {
 </script>
 
 <template>
-    <Head :title="activeTab === 'Annex' ? 'Annex List' : 'PDP List'" />
+    <Head :title="pageTitle" />
 
-    <AppLayout :breadcrumbs="breadcrumbsItems">
+    <AppLayout
+        :title="pageTitle"
+        :description="pageDescription"
+        :back="isPdpPage ? { label: 'PDP List', href: '/pdps' } : undefined"
+    >
+        <template v-if="isPdpPage && selectedPdp" #header-meta>
+            <span
+                class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
+                :class="statusBadgeClass(selectedPdp.status)"
+                >{{ selectedPdp.status }}</span
+            >
+            <span>{{ selectedPdp.priority }} priority</span>
+            <span v-if="selectedPdp.eta">· ETA {{ selectedPdp.eta }}</span>
+            <span v-if="selectedPdpIsCurator && (selectedPdp as any).user">
+                · Owner:
+                {{
+                    (selectedPdp as any).user.name ||
+                    (selectedPdp as any).user.email
+                }}
+            </span>
+        </template>
+
         <div
             class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-6"
         >
-            <Heading
-                :title="activeTab === 'Annex' ? 'Annex List' : 'PDP List'"
-                :description="
-                    activeTab === 'Annex'
-                        ? 'Annex — a document with approved progress entries.'
-                        : 'PDP is a plan that contains a list of skills/tasks to achieve.'
-                "
+            <!-- PDP List: a card click opens the PDP page -->
+            <PdpsLists
+                v-if="!isPdpPage"
+                :pdps="pdps"
+                :shared-pdps="sharedPdps"
+                :selected-pdp-id="null"
+                :collapse-owned="collapseOwned"
+                :collapse-shared="collapseShared"
+                active-tab="Manage"
+                :unseen-by-pdp="unseenByPdp"
+                @update:collapseOwned="(val) => (collapseOwned = val)"
+                @update:collapseShared="(val) => (collapseShared = val)"
+                @selectPdp="openPdpPage"
+                @selectPdpFromShared="openPdpPage"
+                @openCreatePdp="openCreatePdp"
+                @openEditPdp="openEditPdp"
             />
 
-            <div class="flex flex-col gap-6">
-                <!-- PDP list (top) extracted to component -->
-                <PdpsLists
-                    :pdps="pdps"
-                    :shared-pdps="sharedPdps"
-                    :selected-pdp-id="selectedPdpId"
-                    :collapse-owned="collapseOwned"
-                    :collapse-shared="collapseShared"
-                    :active-tab="activeTab"
-                    :unseen-by-pdp="unseenByPdp"
-                    @update:collapseOwned="(val) => (collapseOwned = val)"
-                    @update:collapseShared="(val) => (collapseShared = val)"
-                    @selectPdp="selectPdp"
-                    @selectPdpFromShared="selectPdpFromShared"
-                    @openCreatePdp="openCreatePdp"
-                    @openEditPdp="openEditPdp"
-                />
-
-                <!-- Tabs: Manage / Annex -->
+            <!-- PDP page -->
+            <template v-else-if="selectedPdp">
+                <!-- Closed PDP (status Done): read-only until reopened -->
                 <div
-                    class="rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
+                    v-if="isClosed"
+                    class="flex flex-wrap items-center gap-3 rounded-xl bg-[#e8f6ee] px-4 py-3 text-sm text-[#17774a] dark:bg-[#11281c] dark:text-[#6fdba4]"
+                    data-test="pdp-closed-banner"
                 >
-                    <div class="mb-4 flex items-center justify-end">
-                        <div
-                            v-if="
-                                selectedPdp &&
-                                activeTab === 'Manage' &&
-                                selectedPdpIsEditable
-                            "
-                            class="flex gap-2"
-                            data-tour="pdp-actions"
-                        >
-                            <button
-                                class="rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
-                                @click="downloadCurrentPdpAnnex"
-                            >
-                                Download Annex
-                            </button>
-                            <button
-                                class="rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
-                                @click="openEditPdp(selectedPdp as any)"
-                            >
-                                Edit PDP
-                            </button>
-                            <button
-                                class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-sm hover:opacity-90"
-                                @click="openCreateSkill"
-                            >
-                                + Add Skill
-                            </button>
-                        </div>
-                        <div
-                            v-if="
-                                selectedPdp &&
-                                activeTab === 'Annex' &&
-                                (annex?.skills || []).length
-                            "
-                        >
-                            <button
-                                data-tour="annex-download"
-                                class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-sm hover:opacity-90"
-                                @click="downloadCurrentPdpAnnex"
-                            >
-                                Download Annex
-                            </button>
-                        </div>
+                    <Check class="size-4 flex-none" />
+                    <div class="flex-1">
+                        <b>This PDP is closed.</b> It is read-only; reopen it to
+                        make changes.
                     </div>
+                    <button
+                        v-if="selectedPdpIsEditable"
+                        type="button"
+                        class="rounded-lg border border-current/30 bg-background px-3 py-1 text-[13px] font-medium text-foreground hover:bg-muted"
+                        @click="reopenPdp"
+                    >
+                        Reopen
+                    </button>
+                </div>
 
-                    <ManageTab
-                        v-if="activeTab === 'Manage'"
-                        :selected-pdp="selectedPdp as any"
-                        :selected-pdp-is-owner="selectedPdpIsOwner"
-                        :selected-pdp-is-curator="selectedPdpIsCurator"
-                        :selected-pdp-is-editable="selectedPdpIsEditable"
-                        :skills="skills"
+                <div class="flex flex-wrap items-center gap-2">
+                    <PdpMentorsBar
+                        v-if="selectedPdpIsOwner"
                         :curators="curators"
                         :curator-email="curatorEmail"
                         :user-options="userOptions"
-                        :unseen-by-criterion="unseenByCriterion"
-                        :unseen-totals="unseenTotals"
-                        @openEditPdp="openEditPdp"
-                        @openCreateSkill="openCreateSkill"
-                        @openEditSkill="openEditSkill"
-                        @deleteSkill="deleteSkill"
-                        @openProgressModal="openProgressModal"
-                        @toggleCriterionDone="toggleCriterionDone"
+                        :read-only="isClosed"
                         @assignCurator="assignCurator"
                         @shareToUser="shareToUser"
                         @removeCurator="removeCurator"
                         @update:curatorEmail="(val) => (curatorEmail = val)"
                     />
+                    <div
+                        class="ml-auto flex flex-wrap items-center gap-2"
+                        data-tour="pdp-actions"
+                    >
+                        <button
+                            v-if="selectedPdpIsEditable && !isClosed"
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                            @click="openEditPdp(selectedPdp as any)"
+                        >
+                            <Pencil class="size-4" />
+                            Edit PDP
+                        </button>
+                        <span
+                            v-if="selectedPdpIsEditable && !isClosed"
+                            class="inline-flex items-center gap-1.5"
+                        >
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                                data-test="close-pdp"
+                                @click="closePdp"
+                            >
+                                <Check class="size-4" />
+                                Close PDP
+                            </button>
+                            <span
+                                class="grid size-[18px] cursor-help place-items-center rounded-full border text-[11px] font-bold text-muted-foreground"
+                                tabindex="0"
+                                title="Mark the PDP as completed (status Done). It becomes read-only. You can reopen it later."
+                                aria-label="About closing a PDP: it gets the status Done and becomes read-only; you can reopen it later."
+                                >?</span
+                            >
+                        </span>
+                        <button
+                            type="button"
+                            data-tour="annex-download"
+                            class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                            @click="downloadCurrentPdpAnnex"
+                        >
+                            <Download class="size-4" />
+                            Download Annex
+                        </button>
+                    </div>
+                </div>
 
+                <div
+                    role="tablist"
+                    aria-label="PDP sections"
+                    class="inline-flex w-fit max-w-full gap-1 overflow-x-auto rounded-[10px] border p-1"
+                >
+                    <button
+                        v-for="t in pdpTabs"
+                        :key="t.key"
+                        type="button"
+                        role="tab"
+                        :aria-selected="activeTab === t.key"
+                        :data-test="`pdp-tab-${t.key.toLowerCase()}`"
+                        class="inline-flex items-center gap-1.5 rounded-[7px] px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors"
+                        :class="
+                            activeTab === t.key
+                                ? 'bg-primary text-white'
+                                : 'text-muted-foreground hover:text-foreground'
+                        "
+                        @click="switchTab(t.key)"
+                    >
+                        {{ t.label }}
+                        <span
+                            v-if="t.count !== null"
+                            class="inline-block min-w-5 rounded-[9px] px-1.5 text-center text-xs"
+                            :class="
+                                activeTab === t.key
+                                    ? 'bg-white/25 text-white'
+                                    : 'bg-muted text-muted-foreground'
+                            "
+                            >{{ t.count }}</span
+                        >
+                    </button>
+                </div>
+
+                <div
+                    class="rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
+                >
+                    <template v-if="activeTab === 'Manage'">
+                        <p
+                            v-if="!skillsLoaded"
+                            class="text-sm text-muted-foreground"
+                        >
+                            Loading…
+                        </p>
+                        <ManageTab
+                            v-else
+                            :selected-pdp="selectedPdp as any"
+                            :selected-pdp-is-editable="selectedPdpIsEditable"
+                            :read-only="isClosed"
+                            :skills="skills"
+                            :unseen-by-criterion="unseenByCriterion"
+                            :unseen-totals="unseenTotals"
+                            @openCreateSkill="openCreateSkill"
+                            @openEditSkill="openEditSkill"
+                            @deleteSkill="deleteSkill"
+                            @openProgressModal="openProgressModal"
+                            @toggleCriterionDone="toggleCriterionDone"
+                        />
+                    </template>
+
+                    <p v-else-if="!annex" class="text-sm text-muted-foreground">
+                        Loading…
+                    </p>
                     <AnnexTab
                         v-else
+                        hide-heading
                         :selected-pdp="selectedPdp as any"
                         :annex="annex"
-                        :is-owner="selectedPdpIsOwner"
+                        :is-owner="selectedPdpIsOwner && !isClosed"
                         @openProgressModal="openProgressModalFromAnnex"
                     />
                 </div>
+            </template>
+
+            <div
+                v-else-if="pdpsLoaded"
+                class="rounded-xl border p-5 text-sm text-muted-foreground"
+                data-test="pdp-not-found"
+            >
+                It may have been deleted, or you have no access to it.
+                <Link href="/pdps" class="ml-1 font-medium text-primary"
+                    >Back to PDP List</Link
+                >
             </div>
 
             <!-- PDP Modal -->
@@ -1304,7 +1514,10 @@ async function refreshUnseen() {
                                                 class="flex items-center gap-2"
                                             >
                                                 <span
-                                                    >{{ e.user?.name || 'Deleted user' }}
+                                                    >{{
+                                                        e.user?.name ||
+                                                        'Deleted user'
+                                                    }}
                                                     ·
                                                     {{
                                                         formatKyivDateTime(

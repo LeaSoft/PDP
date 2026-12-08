@@ -10,6 +10,7 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
     SidebarSeparator,
+    useSidebar,
 } from '@/components/ui/sidebar';
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import { urlIsActive } from '@/lib/utils';
@@ -19,6 +20,8 @@ import { useTour } from '@/tour/useTour';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 import {
+    ChevronLeft,
+    ChevronRight,
     Compass,
     GraduationCap,
     Layers,
@@ -86,11 +89,36 @@ onMounted(() => {
     // Non-mentors get 0, so no separate curator check is needed
     loadPendingApprovalsCount();
 });
+
+const { state: sidebarState, toggleSidebar } = useSidebar();
 </script>
 
 <template>
     <Sidebar collapsible="icon" variant="inset">
-        <SidebarHeader>
+        <SidebarHeader class="relative">
+            <!-- Collapse toggle on the sidebar's edge (desktop only; mobile uses the top bar). -->
+            <button
+                type="button"
+                class="absolute top-6 -right-[29px] z-20 hidden size-6.5 place-items-center rounded-full border border-input bg-background text-foreground shadow-xs transition-colors hover:bg-muted md:grid"
+                :title="
+                    sidebarState === 'collapsed'
+                        ? 'Expand sidebar'
+                        : 'Collapse sidebar'
+                "
+                :aria-label="
+                    sidebarState === 'collapsed'
+                        ? 'Expand sidebar'
+                        : 'Collapse sidebar'
+                "
+                data-test="sidebar-edge-toggle"
+                @click="toggleSidebar()"
+            >
+                <ChevronRight
+                    v-if="sidebarState === 'collapsed'"
+                    class="size-3.5"
+                />
+                <ChevronLeft v-else class="size-3.5" />
+            </button>
             <SidebarMenu>
                 <SidebarMenuItem>
                     <SidebarMenuButton

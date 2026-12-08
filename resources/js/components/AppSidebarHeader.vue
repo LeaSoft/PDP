@@ -1,46 +1,75 @@
 <script setup lang="ts">
-import Breadcrumbs from '@/components/Breadcrumbs.vue';
+import AppLogo from '@/components/AppLogo.vue';
 import NotificationBell from '@/components/notifications/NotificationBell.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import type { BreadcrumbItemType } from '@/types';
-import { BookOpen } from 'lucide-vue-next';
+import type { PageBackLink } from '@/types';
+import { Link } from '@inertiajs/vue3';
+import { BookOpen, ChevronLeft } from 'lucide-vue-next';
 
 const DOCUMENTATION_URL =
     'https://leasoft.atlassian.net/wiki/spaces/LeaOrg/pages/170688519/Personal+Development+Plan+PDP';
 
-withDefaults(
-    defineProps<{
-        breadcrumbs?: BreadcrumbItemType[];
-    }>(),
-    {
-        breadcrumbs: () => [],
-    },
-);
+defineProps<{
+    title?: string;
+    description?: string;
+    back?: PageBackLink;
+}>();
 </script>
 
 <template>
-    <header
-        class="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border/70 px-6 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-4"
+    <!-- Small screens: the sidebar is a drawer, so keep a bar to open it. -->
+    <div
+        class="sticky top-0 z-20 flex items-center gap-2 border-b bg-background px-4 py-2.5 md:hidden"
     >
-        <div class="flex items-center gap-2">
-            <SidebarTrigger class="-ml-1" />
-            <template v-if="breadcrumbs && breadcrumbs.length > 0">
-                <Breadcrumbs :breadcrumbs="breadcrumbs" />
-            </template>
+        <SidebarTrigger class="size-9.5 rounded-[10px] border" />
+        <AppLogo />
+    </div>
+
+    <header class="flex items-start gap-4 px-6 pt-7">
+        <div class="min-w-0 flex-1">
+            <Link
+                v-if="back"
+                :href="back.href"
+                class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+                <ChevronLeft class="size-4" />
+                {{ back.label }}
+            </Link>
+            <h1
+                v-if="title"
+                class="text-[26px] leading-tight font-semibold tracking-tight break-words"
+            >
+                {{ title }}
+            </h1>
+            <div
+                v-if="$slots.meta"
+                class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+            >
+                <slot name="meta" />
+            </div>
+            <p
+                v-if="description"
+                class="mt-1.5 max-w-3xl text-[15px] text-muted-foreground"
+            >
+                {{ description }}
+            </p>
         </div>
-        <div class="flex items-center gap-2" data-tour="header-tools">
+        <div
+            class="ml-auto flex shrink-0 items-center gap-2"
+            data-tour="header-tools"
+        >
+            <ThemeToggle />
             <a
                 :href="DOCUMENTATION_URL"
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Documentation"
-                class="inline-flex items-center gap-2 rounded-xl border border-black/5 bg-white px-3 py-1.5 text-sm font-normal text-[#1b1b18] shadow-[0_1px_0_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.05)] transition-colors hover:bg-[#f7f7f5] dark:border-white/10 dark:bg-[#161615] dark:text-[#EDEDEC] dark:hover:bg-[#1b1b1a]"
+                aria-label="Documentation"
+                class="inline-grid size-9.5 place-items-center rounded-[10px] border bg-background text-foreground transition-colors hover:bg-muted"
             >
-                <BookOpen class="h-4 w-4 text-[#6b7280] dark:text-[#A1A09A]" />
-                <span class="hidden sm:inline">Documentation</span>
+                <BookOpen class="size-[18px]" />
             </a>
-            <ThemeToggle />
             <NotificationBell />
         </div>
     </header>

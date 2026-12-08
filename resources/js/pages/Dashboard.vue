@@ -2,21 +2,27 @@
 import DashboardWelcome from '@/components/dashboard/DashboardWelcome.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { fetchJson } from '@/lib/csrf';
-import { dashboard } from '@/routes';
-import { type BreadcrumbItem } from '@/types';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import { CheckCircle2, RefreshCw } from 'lucide-vue-next';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 const props = defineProps<{ hasOwnPdps: boolean; hasMenteePdps: boolean }>();
 const showWelcome = computed(() => !props.hasOwnPdps && !props.hasMenteePdps);
 
-const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard().url,
-    },
-];
+const page = usePage();
+const userName = computed(
+    () =>
+        (page.props.auth as { user: { name: string } | null } | undefined)?.user
+            ?.name ?? '',
+);
+const pageTitle = computed(() =>
+    showWelcome.value ? `Welcome, ${userName.value}` : 'Dashboard',
+);
+const pageDescription = computed(() =>
+    showWelcome.value
+        ? 'PDP Tracker helps you plan your growth and support the colleagues you mentor.'
+        : 'Your level, PDP progress and the entries waiting for approval.',
+);
 
 // All requests go through shared CSRF/Sanctum helper
 
@@ -244,7 +250,7 @@ onUnmounted(() => {
 <template>
     <Head title="Dashboard" />
 
-    <AppLayout :breadcrumbs="breadcrumbs">
+    <AppLayout :title="pageTitle" :description="pageDescription">
         <div
             class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-6"
         >
@@ -361,12 +367,12 @@ onUnmounted(() => {
                                     </div>
                                     <div class="mt-2 flex items-center gap-3">
                                         <a
-                                            :href="`/pdps?tab=manage&pdp=${it.id}`"
+                                            :href="`/pdps/${it.id}`"
                                             class="text-xs text-primary underline-offset-2 hover:underline"
                                             >Open</a
                                         >
                                         <a
-                                            :href="`/pdps?tab=annex&pdp=${it.id}`"
+                                            :href="`/pdps/${it.id}?tab=annex`"
                                             class="text-xs text-primary underline-offset-2 hover:underline"
                                             >Annex</a
                                         >
@@ -551,7 +557,7 @@ onUnmounted(() => {
                                         </div>
                                         <div class="mt-2">
                                             <a
-                                                :href="`/pdps?tab=manage&pdp=${it.pdp.id}&skill=${it.skill.id}&criterion=${it.criterion.index}`"
+                                                :href="`/pdps/${it.pdp.id}?skill=${it.skill.id}&criterion=${it.criterion.index}`"
                                                 class="text-xs text-primary underline-offset-2 hover:underline"
                                                 >Open PDP</a
                                             >

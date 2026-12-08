@@ -88,16 +88,23 @@ const hasUnread = computed(() => notifications.value.some((n) => n.read === 0));
         <!-- 🛎️ Bell Icon -->
         <button
             @click="toggle"
-            class="relative rounded-md p-2 hover:bg-gray-200 dark:hover:bg-gray-700"
+            type="button"
+            title="Notifications"
+            :aria-label="
+                unreadCount > 0
+                    ? `Notifications, ${unreadCount} unread`
+                    : 'Notifications'
+            "
+            class="relative inline-grid size-9.5 place-items-center rounded-[10px] border bg-background text-foreground transition-colors hover:bg-muted"
         >
             <!-- Heroicon Bell -->
             <svg
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
                 viewBox="0 0 24 24"
-                stroke-width="1.5"
+                stroke-width="2"
                 stroke="currentColor"
-                class="h-6 w-6 text-gray-700 dark:text-gray-300"
+                class="size-[18px]"
             >
                 <path
                     stroke-linecap="round"
@@ -109,7 +116,8 @@ const hasUnread = computed(() => notifications.value.some((n) => n.read === 0));
             <!-- Badge -->
             <span
                 v-if="unreadCount > 0"
-                class="absolute -top-1 -right-1 rounded-full bg-red-500 px-1 text-xs text-white"
+                class="absolute -top-1.5 -right-1.5 rounded-full border-2 border-background bg-red-500 px-1.5 text-[11px] leading-4 font-bold text-white"
+                aria-hidden="true"
             >
                 {{ unreadCount }}
             </span>

@@ -173,8 +173,7 @@ onMounted(() => {
 <template>
     <Head title="Admin · Users" />
     <AdminLayout>
-        <div class="mb-4 flex items-center justify-between">
-            <h1 class="text-lg font-semibold">Users</h1>
+        <div class="mb-4 flex items-center justify-end">
             <div class="flex items-center gap-2 text-xs">
                 <label
                     >Active last (days)
