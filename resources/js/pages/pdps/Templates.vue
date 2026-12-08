@@ -88,7 +88,7 @@ onMounted(loadTemplates);
         title="Skill Templates"
         description="Skill template catalogue. Add the necessary skills to your PDP, edit or delete templates."
     >
-        <div class="flex flex-col gap-6 rounded-xl p-6">
+        <div class="flex flex-col gap-6 rounded-xl p-4 md:p-6">
             <div
                 class="rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
             >

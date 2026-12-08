@@ -67,7 +67,7 @@ function confirmDelete() {
 <template>
     <Head title="Settings" />
     <AppLayout title="Settings" description="Your profile">
-        <div class="p-6">
+        <div class="p-4 md:p-6">
             <div class="max-w-xl space-y-5">
                 <section class="rounded-xl border p-5">
                     <div class="mb-4 flex items-center justify-between gap-3">

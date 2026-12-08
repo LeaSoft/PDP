@@ -36,7 +36,7 @@ function isTabActive(href: string): boolean {
         title="Admin panel"
         description="Users, levels, progress entries, mentors and PDPs of the whole company."
     >
-        <div class="space-y-4 p-6">
+        <div class="space-y-4 p-4 md:p-6">
             <nav
                 class="inline-flex w-full flex-wrap gap-2 rounded-lg border border-border/70 bg-muted/20 p-1 dark:border-border/60 dark:bg-muted/10"
             >

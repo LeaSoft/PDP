@@ -252,7 +252,7 @@ onUnmounted(() => {
 
     <AppLayout :title="pageTitle" :description="pageDescription">
         <div
-            class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-6"
+            class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-4 md:p-6"
         >
             <DashboardWelcome v-if="showWelcome" />
             <template v-else>

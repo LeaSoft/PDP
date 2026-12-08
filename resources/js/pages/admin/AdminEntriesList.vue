@@ -108,12 +108,13 @@ function rowClass(r: Row) {
 <template>
     <Head title="Admin · Entries" />
     <AdminLayout>
-        <div class="mb-4 flex items-center justify-end">
-            <div class="flex items-center gap-2 text-xs">
-                <label
+        <div class="mb-4 flex md:justify-end">
+            <!-- Filters: caption above the field; they wrap on narrow screens -->
+            <div class="flex flex-wrap items-end gap-3 text-xs">
+                <label class="flex flex-col gap-1 text-muted-foreground"
                     >Status
                     <select
-                        class="ml-1 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
+                        class="rounded border border-border/80 bg-background px-2 py-1 text-foreground"
                         v-model="status"
                         @change="
                             pageNum = 1;
@@ -126,10 +127,10 @@ function rowClass(r: Row) {
                         <option value="approved">Approved</option>
                     </select>
                 </label>
-                <label
+                <label class="flex flex-col gap-1 text-muted-foreground"
                     >Older than (days)
                     <input
-                        class="ml-1 w-20 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
+                        class="w-20 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
                         type="number"
                         min="0"
                         v-model.number="olderThan"
@@ -140,10 +141,10 @@ function rowClass(r: Row) {
                         "
                     />
                 </label>
-                <label
+                <label class="flex flex-col gap-1 text-muted-foreground"
                     >Mentor ID
                     <input
-                        class="ml-1 w-24 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
+                        class="w-24 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
                         type="number"
                         min="1"
                         v-model.number="curatorId"
@@ -164,6 +165,7 @@ function rowClass(r: Row) {
             :page="pageNum"
             :per-page="perPage"
             :sort-by="sortBy"
+            default-sort-by="created_at"
             :sort-dir="sortDir as any"
             :loading="loading"
             :row-class="rowClass"

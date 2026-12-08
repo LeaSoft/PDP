@@ -66,6 +66,10 @@ const firstSkillId = computed(
     () => (openSkills.value[0] ?? doneSkills.value[0])?.id ?? null,
 );
 
+// Field caption on phone cards: DESCRIPTION, WIN CRITERIA, ETA, STATUS
+const fieldLabel =
+    'mb-1 text-[11.5px] font-semibold tracking-[.4px] text-muted-foreground uppercase';
+
 const criteriaCount = computed(() => {
     let total = 0;
     let done = 0;
@@ -388,47 +392,72 @@ function etaClass(s: PdpSkill) {
                 </table>
             </div>
 
-            <!-- Mobile: cards -->
-            <div class="mt-4 space-y-3 lg:hidden">
+            <!-- Phones / tablets: each row is a card with field labels (as in the prototype) -->
+            <div class="mt-2 lg:hidden">
                 <article
-                    v-for="(s, si) in [...openSkills, ...doneSkills]"
+                    v-for="s in [...openSkills, ...doneSkills]"
                     :key="s.id"
-                    class="relative overflow-hidden rounded-lg border bg-background py-3 pr-3 pl-5"
+                    class="relative mt-3 rounded-[10px] border px-1 py-1.5"
                     :class="s.status === 'Done' ? 'opacity-60' : ''"
+                    data-test="skill-card"
                 >
-                    <span
-                        class="absolute top-0 bottom-0 left-0 w-1"
-                        :class="prio(s, s.status === 'Done').bar"
-                        aria-hidden="true"
-                    ></span>
-                    <header class="flex items-start justify-between gap-2">
-                        <div>
-                            <h4 class="leading-snug font-semibold">
-                                {{ s.skill }}
-                            </h4>
-                            <span
-                                class="text-xs font-medium"
-                                :class="prio(s, s.status === 'Done').text"
-                                >● {{ s.priority }}</span
-                            >
-                        </div>
-                        <span
-                            class="inline-flex items-center rounded-md px-2 py-px text-xs font-medium whitespace-nowrap"
-                            :class="statusBadgeClass(s.status)"
-                            >{{ s.status }}</span
-                        >
-                    </header>
-                    <p
-                        v-if="s.description"
-                        class="mt-1 text-sm whitespace-pre-line text-muted-foreground"
-                    >
-                        {{ s.description }}
-                    </p>
                     <div
-                        class="mt-2"
-                        :data-tour="si === 0 ? 'win-criteria' : undefined"
+                        class="relative py-1.5 pl-[18px] font-semibold break-words"
+                        :class="canEdit ? 'pr-[84px]' : 'pr-3'"
                     >
+                        <span
+                            class="absolute top-[11px] bottom-[11px] left-0 w-1 rounded-[3px]"
+                            :class="prio(s, s.status === 'Done').bar"
+                            aria-hidden="true"
+                        ></span>
+                        {{ s.skill }}
+                        <span
+                            class="mt-[5px] block text-xs font-medium"
+                            :class="prio(s, s.status === 'Done').text"
+                            >● {{ s.priority }}</span
+                        >
+                    </div>
+                    <div
+                        v-if="canEdit"
+                        class="absolute top-1 right-1 flex gap-0.5"
+                    >
+                        <button
+                            type="button"
+                            class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                            title="Edit skill"
+                            :aria-label="`Edit skill ${s.skill}`"
+                            @click="emit('openEditSkill', s)"
+                        >
+                            <Pencil class="size-4" />
+                        </button>
+                        <button
+                            type="button"
+                            class="grid size-8 place-items-center rounded-lg text-[#dc2626] hover:bg-[#fdecec] dark:text-[#f07575] dark:hover:bg-[#351818]"
+                            title="Delete skill"
+                            :aria-label="`Delete skill ${s.skill}`"
+                            @click="emit('deleteSkill', s.id)"
+                        >
+                            <Trash2 class="size-4" />
+                        </button>
+                    </div>
+
+                    <div v-if="s.description" class="px-3 py-1.5">
+                        <div :class="fieldLabel">Description</div>
+                        <p
+                            class="text-sm break-words whitespace-pre-line text-muted-foreground"
+                        >
+                            {{ s.description }}
+                        </p>
+                    </div>
+                    <div
+                        class="px-3 py-1.5"
+                        :data-tour="
+                            s.id === firstSkillId ? 'win-criteria' : undefined
+                        "
+                    >
+                        <div :class="fieldLabel">Win criteria</div>
                         <CriteriaChecklist
+                            class="ml-2"
                             :skill="s"
                             :can-edit="canEdit"
                             :unseen-by-criterion="unseenByCriterion"
@@ -439,40 +468,38 @@ function etaClass(s: PdpSkill) {
                             @open="(i) => emit('openProgressModal', s, i)"
                         />
                     </div>
-                    <footer
-                        class="mt-2 flex items-center justify-between gap-2"
+                    <div
+                        class="px-3 py-1.5"
+                        :data-tour="
+                            s.id === firstSkillId ? 'eta-status' : undefined
+                        "
                     >
+                        <div :class="fieldLabel">ETA</div>
+                        <span
+                            v-if="!s.eta && !canEdit"
+                            class="text-sm text-muted-foreground"
+                            >—</span
+                        >
                         <button
-                            v-if="s.eta || canEdit"
+                            v-else
                             type="button"
                             class="inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] text-[13px] whitespace-nowrap"
                             :class="etaClass(s)"
                             :disabled="!canEdit"
-                            :data-tour="si === 0 ? 'eta-status' : undefined"
                             @click="emit('openEditSkill', s)"
                         >
                             <Calendar class="size-3.5" />
                             {{ s.eta ? formatEta(s.eta) : 'Set ETA' }}
                         </button>
-                        <div v-if="canEdit" class="ml-auto flex gap-0.5">
-                            <button
-                                type="button"
-                                class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                                :aria-label="`Edit skill ${s.skill}`"
-                                @click="emit('openEditSkill', s)"
-                            >
-                                <Pencil class="size-4" />
-                            </button>
-                            <button
-                                type="button"
-                                class="grid size-8 place-items-center rounded-lg text-[#dc2626] hover:bg-[#fdecec] dark:text-[#f07575] dark:hover:bg-[#351818]"
-                                :aria-label="`Delete skill ${s.skill}`"
-                                @click="emit('deleteSkill', s.id)"
-                            >
-                                <Trash2 class="size-4" />
-                            </button>
-                        </div>
-                    </footer>
+                    </div>
+                    <div class="px-3 py-1.5">
+                        <div :class="fieldLabel">Status</div>
+                        <span
+                            class="inline-flex items-center rounded-md px-2 py-px text-xs font-medium whitespace-nowrap"
+                            :class="statusBadgeClass(s.status)"
+                            >{{ s.status }}</span
+                        >
+                    </div>
                 </article>
             </div>
         </template>

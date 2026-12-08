@@ -1285,7 +1285,7 @@ async function refreshUnseen() {
         </template>
 
         <div
-            class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-6"
+            class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-4 md:p-6"
         >
             <!-- PDP List: a card click opens the PDP page -->
             <PdpsLists
@@ -1341,14 +1341,15 @@ async function refreshUnseen() {
                         @removeCurator="removeCurator"
                         @update:curatorEmail="(val) => (curatorEmail = val)"
                     />
+                    <!-- Phones: the actions fill their own row -->
                     <div
-                        class="ml-auto flex flex-wrap items-center gap-2"
+                        class="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto [&>*]:flex-1 md:[&>*]:flex-none"
                         data-tour="pdp-actions"
                     >
                         <button
                             v-if="selectedPdpIsEditable && !isClosed"
                             type="button"
-                            class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                            class="inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-muted"
                             @click="openEditPdp(selectedPdp as any)"
                         >
                             <Pencil class="size-4" />
@@ -1360,7 +1361,7 @@ async function refreshUnseen() {
                         >
                             <button
                                 type="button"
-                                class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                                class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-muted md:flex-none"
                                 data-test="close-pdp"
                                 @click="closePdp"
                             >
@@ -1378,7 +1379,7 @@ async function refreshUnseen() {
                         <button
                             type="button"
                             data-tour="annex-download"
-                            class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                            class="inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-muted"
                             @click="downloadCurrentPdpAnnex"
                         >
                             <Download class="size-4" />

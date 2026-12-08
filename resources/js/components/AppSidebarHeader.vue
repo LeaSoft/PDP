@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import AppLogo from '@/components/AppLogo.vue';
 import NotificationBell from '@/components/notifications/NotificationBell.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
-import { SidebarTrigger } from '@/components/ui/sidebar';
+import { useSidebar } from '@/components/ui/sidebar';
+import { dashboard } from '@/routes';
 import type { PageBackLink } from '@/types';
 import { Link } from '@inertiajs/vue3';
-import { BookOpen, ChevronLeft } from 'lucide-vue-next';
+import { BookOpen, ChevronLeft, Menu } from 'lucide-vue-next';
 
 const DOCUMENTATION_URL =
     'https://leasoft.atlassian.net/wiki/spaces/LeaOrg/pages/170688519/Personal+Development+Plan+PDP';
+
+const { toggleSidebar } = useSidebar();
 
 defineProps<{
     title?: string;
@@ -18,16 +20,40 @@ defineProps<{
 </script>
 
 <template>
-    <!-- Small screens: the sidebar is a drawer, so keep a bar to open it. -->
+    <!-- Phones: the menu is a drawer behind the burger in this top bar. -->
     <div
-        class="sticky top-0 z-20 flex items-center gap-2 border-b bg-background px-4 py-2.5 md:hidden"
+        class="sticky top-0 z-20 flex items-center gap-2.5 border-b bg-background px-4 py-2.5 md:hidden"
+        data-test="mobile-topbar"
     >
-        <SidebarTrigger class="size-9.5 rounded-[10px] border" />
-        <AppLogo />
+        <button
+            type="button"
+            class="inline-grid size-9.5 place-items-center rounded-[10px] border bg-background text-foreground hover:bg-muted"
+            aria-label="Open menu"
+            data-test="mobile-menu-button"
+            @click="toggleSidebar()"
+        >
+            <Menu class="size-[18px]" />
+        </button>
+        <Link
+            :href="dashboard()"
+            class="flex items-center gap-2.5 text-base font-bold"
+        >
+            <svg
+                viewBox="293 126 588 588"
+                class="size-7 dark:brightness-150"
+                aria-hidden="true"
+            >
+                <image href="/images/lea-soft.png" width="1188" height="1160" />
+            </svg>
+            PDP Tracker
+        </Link>
     </div>
 
-    <header class="flex items-start gap-4 px-6 pt-7">
-        <div class="min-w-0 flex-1">
+    <!-- On phones the tools wrap under the title, as in the prototype -->
+    <header
+        class="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 pt-5 md:flex-nowrap md:px-6 md:pt-7"
+    >
+        <div class="min-w-0 basis-full md:flex-1 md:basis-auto">
             <Link
                 v-if="back"
                 :href="back.href"
@@ -38,7 +64,7 @@ defineProps<{
             </Link>
             <h1
                 v-if="title"
-                class="text-[26px] leading-tight font-semibold tracking-tight break-words"
+                class="text-[23px] leading-tight font-semibold tracking-tight break-words md:text-[26px]"
             >
                 {{ title }}
             </h1>
