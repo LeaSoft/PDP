@@ -14,12 +14,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { destroy, edit, update } from '@/routes/settings';
+import { destroy, update } from '@/routes/settings';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { Lock } from 'lucide-vue-next';
 import { ref } from 'vue';
-
-const breadcrumbs = [{ title: 'Settings', href: edit().url }];
 
 const page = usePage();
 const auth = page.props.auth as { user: { name: string; email: string } };
@@ -68,12 +66,9 @@ function confirmDelete() {
 
 <template>
     <Head title="Settings" />
-    <AppLayout :breadcrumbs="breadcrumbs">
+    <AppLayout title="Settings" description="Your profile">
         <div class="p-6">
-            <h1 class="text-2xl font-semibold">Settings</h1>
-            <p class="text-sm text-muted-foreground">Your profile</p>
-
-            <div class="mt-6 max-w-xl space-y-5">
+            <div class="max-w-xl space-y-5">
                 <section class="rounded-xl border p-5">
                     <div class="mb-4 flex items-center justify-between gap-3">
                         <h2 class="text-lg font-semibold">Profile</h2>

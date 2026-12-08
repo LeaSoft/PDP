@@ -10,6 +10,7 @@ const props = defineProps<{
   selectedPdp: Pdp | null
   annex: any | null
   isOwner: boolean
+  hideHeading?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -19,7 +20,7 @@ const emit = defineEmits<{
 
 <template>
   <template v-if="selectedPdp">
-    <h3 class="mb-3 text-lg font-semibold">{{ selectedPdp.title }}</h3>
+    <h3 v-if="!hideHeading" class="mb-3 text-lg font-semibold">{{ selectedPdp.title }}</h3>
     <div v-if="(annex?.skills || []).length" class="grid grid-cols-1 gap-4 md:grid-cols-4">
       <!-- Sidebar: skills list -->
       <div data-tour="annex-skills" class="md:col-span-1 border rounded-md p-2 max-h-[60vh] overflow-auto">

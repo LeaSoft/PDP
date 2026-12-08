@@ -47,6 +47,12 @@ Route::get('pdps/templates', function () {
     return Inertia::render('pdps/Templates');
 })->middleware(['auth', 'verified'])->name('pdps.templates');
 
+// PDP page: one PDP with its Skills and Progress & Annex tabs.
+// Access is checked by the JSON endpoints the page loads.
+Route::get('pdps/{pdp}', function (int $pdp) {
+    return Inertia::render('pdps/Index', ['pdpId' => $pdp]);
+})->whereNumber('pdp')->middleware(['auth', 'verified'])->name('pdps.show');
+
 // Curator mentees page
 Route::get('curator/mentees', function () {
     return Inertia::render('curator/Mentees');

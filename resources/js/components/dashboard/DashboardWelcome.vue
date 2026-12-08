@@ -1,28 +1,12 @@
 <script setup lang="ts">
 import LevelStrip from '@/components/dashboard/LevelStrip.vue';
 import { Button } from '@/components/ui/button';
-import { Link, usePage } from '@inertiajs/vue3';
+import { Link } from '@inertiajs/vue3';
 import { List, Plus, User } from 'lucide-vue-next';
-import { computed } from 'vue';
-
-const page = usePage();
-const name = computed(
-    () =>
-        (page.props.auth as { user: { name: string } | null } | undefined)?.user
-            ?.name ?? '',
-);
 </script>
 
 <template>
     <div class="flex flex-col gap-6">
-        <div class="flex flex-col gap-1">
-            <h1 class="text-2xl font-semibold">Welcome, {{ name }}</h1>
-            <p class="text-muted-foreground">
-                PDP Tracker helps you plan your growth and support the
-                colleagues you mentor.
-            </p>
-        </div>
-
         <LevelStrip />
 
         <div class="grid gap-5 lg:grid-cols-2">

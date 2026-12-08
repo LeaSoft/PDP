@@ -40,9 +40,9 @@ export const TOUR_STEPS: TourStep[] = [
         url: '/pdps',
         target: 'pdp-card',
         title: 'A PDP card',
-        text: 'Click a PDP to open its skills on the right.',
+        text: 'Click a PDP to open its page with skills, progress entries and the annex.',
         fallback:
-            'You have no PDPs yet. Each PDP appears here as a card; click it to open its skills.',
+            'You have no PDPs yet. Each PDP appears here as a card; click it to open its page.',
     },
     {
         url: '/pdps',
@@ -51,16 +51,16 @@ export const TOUR_STEPS: TourStep[] = [
         text: 'Name the plan, set the priority and ETA, and pre-fill skills from templates.',
     },
     {
-        url: '/pdps?pdp={pdp}',
+        url: '/pdps/{pdp}',
         target: 'pdp-actions',
         title: 'Inside a PDP',
-        text: 'Download Annex, Edit PDP (name, status, ETA, delete) and Add Skill.',
+        text: 'Mentors and Share PDP on the left; Edit PDP, Close PDP and Download Annex on the right. Below are the Skills and Progress & Annex tabs.',
         fallback:
-            'When you open a PDP, its actions are at the top: Download Annex, Edit PDP and Add Skill.',
+            'When you open a PDP, its actions are at the top: Edit PDP, Close PDP and Download Annex, above the Skills and Progress & Annex tabs.',
         needsPdp: true,
     },
     {
-        url: '/pdps?pdp={pdp}',
+        url: '/pdps/{pdp}',
         target: 'pdp-share',
         title: 'Mentors and sharing',
         text: 'Assign a mentor: they approve your progress entries. Share PDP sends a copy of this plan to a colleague.',
@@ -69,7 +69,7 @@ export const TOUR_STEPS: TourStep[] = [
         needsPdp: true,
     },
     {
-        url: '/pdps?pdp={pdp}',
+        url: '/pdps/{pdp}',
         target: 'win-criteria',
         title: 'Win criteria',
         text: 'Click a criterion to add a progress entry for the mentor. Tick it when it’s done.',
@@ -78,23 +78,25 @@ export const TOUR_STEPS: TourStep[] = [
         needsPdp: true,
     },
     {
-        url: '/pdps?pdp={pdp}',
+        url: '/pdps/{pdp}',
         target: 'eta-status',
         title: 'ETA and status',
         text: 'Each skill has a priority, an ETA and a status: Planned, In Progress, Done or Blocked.',
+        fallback:
+            'Each skill has a priority, an ETA and a status: Planned, In Progress, Done or Blocked. An overdue ETA turns red.',
         needsPdp: true,
     },
     {
-        url: '/pdps?tab=annex&pdp={pdp}',
+        url: '/pdps/{pdp}?tab=annex',
         target: 'annex-skills',
         title: 'Annex: skills on the left',
         text: 'The annex collects the approved progress entries of a PDP. Jump to a skill from this list.',
         fallback:
-            'The Annex List shows the approved progress entries of a PDP, skill by skill.',
+            'The Progress & Annex tab of a PDP shows its approved progress entries, skill by skill.',
         needsPdp: true,
     },
     {
-        url: '/pdps?tab=annex&pdp={pdp}',
+        url: '/pdps/{pdp}?tab=annex',
         target: 'annex-criterion',
         title: 'Progress entries',
         text: 'Each criterion collects its approved entries. “Add Entry” adds a new one for the mentor.',
@@ -103,7 +105,7 @@ export const TOUR_STEPS: TourStep[] = [
         needsPdp: true,
     },
     {
-        url: '/pdps?tab=annex&pdp={pdp}',
+        url: '/pdps/{pdp}?tab=annex',
         target: 'annex-download',
         title: 'Download the annex',
         text: 'Download the annex as a document for your review.',
@@ -131,7 +133,7 @@ export const TOUR_STEPS: TourStep[] = [
         url: '/dashboard',
         target: 'header-tools',
         title: 'Theme and notifications',
-        text: 'Switch the theme and see notifications about approvals and new entries. The documentation link is at the bottom of the menu.',
+        text: 'Switch the theme, open the documentation and see notifications about approvals and new entries.',
     },
     {
         url: '/dashboard',

@@ -18,8 +18,6 @@ type ProLevel = {
     title: string;
 };
 
-const breadcrumbs = [{ title: 'User Levels', href: '/users/levels' }];
-
 const loading = ref(false);
 const rows = ref<Row[]>([]);
 const levels = ref<ProLevel[]>([]);
@@ -153,10 +151,9 @@ onBeforeUnmount(() => {
 
 <template>
     <Head title="User Levels" />
-    <AppLayout :breadcrumbs="breadcrumbs">
-        <div class="p-4">
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h1 class="text-lg font-semibold">User Levels</h1>
+    <AppLayout title="User Levels">
+        <div class="p-6">
+            <div class="mb-4 flex flex-wrap items-center justify-end gap-2">
                 <input
                     v-model="search"
                     type="search"

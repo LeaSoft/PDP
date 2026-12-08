@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { type BreadcrumbItem } from '@/types';
 import { Head } from '@inertiajs/vue3';
 import { fetchJson } from '@/lib/csrf';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
@@ -26,13 +25,6 @@ interface PendingApproval {
     created_at: string;
     owner?: { id: number; name?: string; email?: string };
 }
-
-const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Mentees List',
-        href: '/curator/mentees',
-    },
-];
 
 const mentees = ref<Mentee[]>([]);
 const selectedUserId = ref<number | null>(null);
@@ -264,11 +256,8 @@ onMounted(() => {
 <template>
     <Head title="Mentees List" />
 
-    <AppLayout :breadcrumbs="breadcrumbs">
-        <div class="flex h-full flex-1 flex-col gap-4 rounded-xl p-4">
-            <div class="flex items-center justify-between">
-                <h1 class="text-2xl font-semibold">Mentees List</h1>
-            </div>
+    <AppLayout title="Mentees List">
+        <div class="flex h-full flex-1 flex-col gap-4 rounded-xl p-6">
 
             <div class="flex flex-1 gap-4 overflow-hidden">
                 <!-- Left Column: Users List -->
@@ -501,7 +490,7 @@ onMounted(() => {
 
                                                     <!-- Open in PDP link -->
                                                     <a
-                                                        :href="`/pdps?tab=manage&pdp=${approval.pdp.id}&skill=${approval.skill.id}&criterion=${approval.criterion.index}`"
+                                                        :href="`/pdps/${approval.pdp.id}?skill=${approval.skill.id}&criterion=${approval.criterion.index}`"
                                                         class="flex items-center gap-1 rounded border px-3 py-1.5 text-xs hover:bg-background"
                                                     >
                                                         Open in PDP

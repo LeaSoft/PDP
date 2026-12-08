@@ -1,36 +1,39 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { useAppearance } from '@/composables/useAppearance';
 import { Moon, Sun } from 'lucide-vue-next';
+import { computed } from 'vue';
 
 const { appearance, updateAppearance } = useAppearance();
 
-// Determine the effective theme (handles 'system' as well)
+// Effective theme ('system' resolves to the class applied by initializeTheme/updateTheme)
 const isDark = computed(() => {
-  if (appearance.value === 'dark') return true;
-  if (appearance.value === 'light') return false;
-  // appearance === 'system' → check current applied class (set by initializeTheme/updateTheme)
-  if (typeof document !== 'undefined') {
-    return document.documentElement.classList.contains('dark');
-  }
-  return false;
+    if (appearance.value === 'dark') return true;
+    if (appearance.value === 'light') return false;
+    if (typeof document !== 'undefined') {
+        return document.documentElement.classList.contains('dark');
+    }
+    return false;
 });
 
+const label = computed(() =>
+    isDark.value ? 'Switch to light theme' : 'Switch to dark theme',
+);
+
 function toggle() {
-  updateAppearance(isDark.value ? 'light' : 'dark');
+    updateAppearance(isDark.value ? 'light' : 'dark');
 }
 </script>
 
 <template>
-  <button
-    type="button"
-    :aria-pressed="isDark"
-    @click="toggle"
-    :title="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
-    class="inline-flex items-center gap-2 rounded-xl border border-black/5 bg-white px-3 py-1.5 text-sm font-normal text-[#1b1b18] shadow-[0_1px_0_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.05)] transition-colors hover:bg-[#f7f7f5] dark:border-white/10 dark:bg-[#161615] dark:text-[#EDEDEC] dark:hover:bg-[#1b1b1a]"
-  >
-    <Moon v-if="isDark" class="h-4 w-4 text-[#6b7280] dark:text-[#A1A09A]" />
-    <Sun v-else class="h-4 w-4 text-[#6b7280] dark:text-[#A1A09A]" />
-    <span>{{ isDark ? 'Dark' : 'Light' }}</span>
-  </button>
+    <!-- Shows the theme it switches to: a moon in light mode, a sun in dark mode. -->
+    <button
+        type="button"
+        :title="label"
+        :aria-label="label"
+        class="inline-grid size-9.5 place-items-center rounded-[10px] border bg-background text-foreground transition-colors hover:bg-muted"
+        @click="toggle"
+    >
+        <Sun v-if="isDark" class="size-[18px]" />
+        <Moon v-else class="size-[18px]" />
+    </button>
 </template>

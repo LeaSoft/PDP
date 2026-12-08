@@ -44,3 +44,15 @@ export interface User {
 }
 
 export type BreadcrumbItemType = BreadcrumbItem;
+
+/** Link shown above the page title, e.g. "‹ PDP List" on a nested page. */
+export interface PageBackLink {
+    label: string;
+    href: string;
+}
+
+export interface PageHeaderProps {
+    title?: string;
+    description?: string;
+    back?: PageBackLink;
+}

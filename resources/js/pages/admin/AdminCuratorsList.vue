@@ -114,8 +114,7 @@ async function nudge(row: Row) {
 <template>
     <Head title="Admin · Mentors" />
     <AdminLayout>
-        <div class="mb-4 flex items-center justify-between">
-            <h1 class="text-lg font-semibold">Mentors</h1>
+        <div class="mb-4 flex items-center justify-end">
             <div class="flex items-center gap-2 text-xs">
                 <label
                     >Overloaded only

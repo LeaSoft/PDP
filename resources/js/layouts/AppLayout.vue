@@ -3,19 +3,16 @@ import StartingLevelDialog from '@/components/StartingLevelDialog.vue';
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue';
 import Toaster from '@/components/ui/Toaster.vue';
 import AppLayout from '@/layouts/app/AppSidebarLayout.vue';
-import type { BreadcrumbItemType } from '@/types';
+import type { PageHeaderProps } from '@/types';
 
-interface Props {
-    breadcrumbs?: BreadcrumbItemType[];
-}
-
-withDefaults(defineProps<Props>(), {
-    breadcrumbs: () => [],
-});
+defineProps<PageHeaderProps>();
 </script>
 
 <template>
-    <AppLayout :breadcrumbs="breadcrumbs">
+    <AppLayout :title="title" :description="description" :back="back">
+        <template v-if="$slots['header-meta']" #header-meta>
+            <slot name="header-meta" />
+        </template>
         <slot />
         <Toaster />
         <ConfirmDialog />

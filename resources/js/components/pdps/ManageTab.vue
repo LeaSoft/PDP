@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import CriteriaChecklist from '@/components/pdps/CriteriaChecklist.vue';
 import { parseCriteriaItems } from '@/utils/criteria';
+import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { statusBadgeClass } from '@/utils/status';
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { Link } from '@inertiajs/vue3';
+import { Calendar, Check, Layers, Pencil, Plus, Trash2 } from 'lucide-vue-next';
+import { computed } from 'vue';
 
 export type Pdp = {
     id: number;
@@ -26,76 +30,90 @@ export type PdpSkill = {
     order_column?: number;
 };
 
-type Curator = { id: number; name?: string; email: string };
-
-defineProps<{
+const props = defineProps<{
     selectedPdp: Pdp | null;
-    selectedPdpIsOwner: boolean;
-    selectedPdpIsCurator: boolean;
     selectedPdpIsEditable: boolean;
     skills: PdpSkill[];
-    curators: Curator[];
-    curatorEmail: string;
-    userOptions: Curator[];
     unseenByCriterion?: Record<
         string,
         { ids: number[]; types: Array<'approved' | 'rejected' | 'comment'> }
     >;
     unseenTotals?: { approved: number; rejected: number; commented: number };
+    /** Closed PDP: nothing can be changed. */
+    readOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
-    (e: 'openEditPdp', pdp: Pdp): void;
     (e: 'openCreateSkill'): void;
     (e: 'openEditSkill', skill: PdpSkill): void;
     (e: 'deleteSkill', id: number): void;
     (e: 'openProgressModal', s: PdpSkill, index: number): void;
     (e: 'toggleCriterionDone', s: PdpSkill, index: number, done: boolean): void;
-    (e: 'assignCurator', u: Curator): void;
-    (e: 'shareToUser', u: Curator): void;
-    (e: 'removeCurator', c: Curator): void;
-    (e: 'update:curatorEmail', val: string): void;
 }>();
 
-// "Assign mentor" / "Share PDP" each open a user search; picking a user runs the action
-const picker = ref<'assign' | 'share' | null>(null);
-const pickerRef = ref<HTMLElement | null>(null);
-const searchInput = ref<HTMLInputElement | null>(null);
+const canEdit = computed(() => props.selectedPdpIsEditable && !props.readOnly);
 
-async function openPicker(kind: 'assign' | 'share') {
-    if (picker.value === kind) {
-        picker.value = null;
-        return;
+// Open skills first, then the Done group (as in the prototype)
+const openSkills = computed(() =>
+    props.skills.filter((s) => s.status !== 'Done'),
+);
+const doneSkills = computed(() =>
+    props.skills.filter((s) => s.status === 'Done'),
+);
+
+// Tour targets (win criteria, ETA) sit on the first row shown, whichever group it is in
+const firstSkillId = computed(
+    () => (openSkills.value[0] ?? doneSkills.value[0])?.id ?? null,
+);
+
+const criteriaCount = computed(() => {
+    let total = 0;
+    let done = 0;
+    for (const s of props.skills) {
+        for (const c of parseCriteriaItems(s.criteria)) {
+            total++;
+            if (c.done) done++;
+        }
     }
-    picker.value = kind;
-    emit('update:curatorEmail', '');
-    await nextTick();
-    searchInput.value?.focus();
+    return { total, done, pct: total ? Math.round((done / total) * 100) : 0 };
+});
+
+// Priority colour: side bar and "● High" label
+const PRIORITY: Record<string, { bar: string; text: string }> = {
+    High: {
+        bar: 'bg-[#dc2626] dark:bg-[#f07575]',
+        text: 'text-[#dc2626] dark:text-[#f07575]',
+    },
+    Medium: {
+        bar: 'bg-[#b7791f] dark:bg-[#e3ac4f]',
+        text: 'text-[#b7791f] dark:text-[#e3ac4f]',
+    },
+    Low: {
+        bar: 'bg-[#2563eb] dark:bg-[#8fb0ff]',
+        text: 'text-[#2563eb] dark:text-[#8fb0ff]',
+    },
+};
+function prio(s: PdpSkill, done: boolean) {
+    if (done)
+        return {
+            bar: 'bg-[#d4d4d4] dark:bg-[#333]',
+            text: 'text-muted-foreground',
+        };
+    return PRIORITY[s.priority] ?? PRIORITY.Low;
 }
 
-function pick(u: Curator) {
-    if (picker.value === 'assign') emit('assignCurator', u);
-    if (picker.value === 'share') emit('shareToUser', u);
-    picker.value = null;
-}
-
-// Click outside closes the picker
-function onDocClick(e: MouseEvent) {
-    const el = pickerRef.value;
-    const target = e.target as Node | null;
-    if (el && target && !el.contains(target)) picker.value = null;
-}
-onMounted(() => document.addEventListener('click', onDocClick));
-onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
-
-function onEmailInput(v: string) {
-    emit('update:curatorEmail', v);
+// ETA chip: grey, red when the ETA has passed (and the skill is not done), dashed "Set ETA" when empty
+function etaClass(s: PdpSkill) {
+    if (!s.eta)
+        return 'border-dashed border-[#d4d4d4] text-muted-foreground dark:border-[#333]';
+    if (s.status !== 'Done' && etaIsOverdue(s.eta))
+        return 'border-transparent bg-[#fdecec] text-[#dc2626] dark:bg-[#351818] dark:text-[#f07575]';
+    return 'border-transparent bg-muted';
 }
 </script>
 
 <template>
     <template v-if="selectedPdp">
-        <h3 class="mb-1 text-lg font-semibold">{{ selectedPdp.title }}</h3>
         <!-- PDP totals for unseen approvals/rejections/comments -->
         <div
             v-if="
@@ -159,333 +177,243 @@ function onEmailInput(v: string) {
                 {{ unseenTotals.commented }} Commented
             </span>
         </div>
-        <p class="mb-3 text-sm text-muted-foreground">
-            {{ selectedPdp.description }}
-        </p>
-        <p
-            v-if="selectedPdpIsCurator && (selectedPdp as any)?.user"
-            class="-mt-2 mb-3 text-[11px] text-muted-foreground"
-        >
-            Owner:
-            {{
-                (selectedPdp as any).user.name ||
-                (selectedPdp as any).user.email
-            }}<span v-if="(selectedPdp as any).user.name">
-                ({{ (selectedPdp as any).user.email }})</span
+        <!-- Progress over all win criteria + skill actions -->
+        <div class="flex flex-wrap items-center gap-3">
+            <div
+                class="flex max-w-[420px] min-w-[220px] flex-1 items-center gap-2.5 text-[12.5px] text-muted-foreground"
+                data-test="criteria-progress"
             >
-        </p>
-
-        <div
-            v-if="selectedPdpIsOwner"
-            class="relative mb-4 min-h-[80px]"
-            id="pdp-share"
-            data-tour="pdp-share"
-        >
-            <div ref="pickerRef" class="relative">
-                <div class="flex flex-wrap gap-2">
-                    <button
-                        class="rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
-                        :aria-expanded="picker === 'assign'"
-                        @click="openPicker('assign')"
-                    >
-                        Assign mentor
-                    </button>
-                    <button
-                        class="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
-                        title="Share a copy of this PDP with another user"
-                        :aria-expanded="picker === 'share'"
-                        @click="openPicker('share')"
-                    >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            viewBox="0 0 20 20"
-                            fill="currentColor"
-                            class="h-3.5 w-3.5"
-                        >
-                            <path
-                                d="M15 8a3 3 0 10-2.83-4H12a3 3 0 102.17 5.03l-6.1 3.05a3 3 0 100 1.84l6.1 3.05A3 3 0 1015 12a3 3 0 00-2.17.97l-6.1-3.05A3 3 0 0012 8h.17A2.99 2.99 0 0015 8z"
-                            />
-                        </svg>
-                        <span>Share PDP</span>
-                    </button>
+                <div class="h-[7px] flex-1 overflow-hidden rounded-md bg-muted">
+                    <i
+                        class="block h-full rounded-md bg-primary transition-[width] duration-300"
+                        :style="{ width: criteriaCount.pct + '%' }"
+                    ></i>
                 </div>
-                <div
-                    v-if="picker"
-                    class="absolute z-50 mt-1 w-full rounded-md border bg-background p-2 shadow sm:w-[22rem]"
+                <span class="whitespace-nowrap"
+                    >{{ criteriaCount.done }} /
+                    {{ criteriaCount.total }} criteria closed</span
                 >
-                    <div class="mb-1 text-xs text-muted-foreground">
-                        {{
-                            picker === 'assign'
-                                ? 'Choose a mentor for this PDP'
-                                : 'Choose who gets a copy of this PDP'
-                        }}
-                    </div>
-                    <input
-                        ref="searchInput"
-                        :value="curatorEmail"
-                        @input="
-                            onEmailInput(
-                                ($event.target as HTMLInputElement).value,
-                            )
-                        "
-                        @keydown.esc.prevent="picker = null"
-                        @keydown.enter.prevent="
-                            userOptions[0] && pick(userOptions[0])
-                        "
-                        type="text"
-                        placeholder="Search by name or email"
-                        aria-label="Search users"
-                        class="w-full rounded border px-2 py-1 text-sm"
-                        autocomplete="off"
-                        autocapitalize="none"
-                        autocorrect="off"
-                        spellcheck="false"
-                    />
-                    <ul class="mt-1 max-h-56 overflow-auto">
-                        <li v-for="u in userOptions" :key="u.id">
-                            <button
-                                type="button"
-                                class="flex w-full items-center justify-between rounded px-2 py-1 text-left text-sm hover:bg-muted"
-                                @click="pick(u)"
-                            >
-                                <span class="font-medium">{{
-                                    u.name || u.email
-                                }}</span>
-                                <span
-                                    v-if="u.name"
-                                    class="ml-2 text-xs text-muted-foreground"
-                                    >{{ u.email }}</span
-                                >
-                            </button>
-                        </li>
-                        <li
-                            v-if="!userOptions.length"
-                            class="px-2 py-1 text-xs text-muted-foreground"
-                        >
-                            No matches
-                        </li>
-                    </ul>
-                </div>
             </div>
-            <div v-if="curators.length" class="mt-2 flex flex-wrap gap-2">
-                <span
-                    v-for="c in curators"
-                    :key="c.id"
-                    class="inline-flex items-center gap-2 rounded-md border px-2 py-0.5 text-xs"
+            <div v-if="canEdit" class="ml-auto flex flex-wrap gap-2.5">
+                <Link
+                    href="/pdps/templates"
+                    class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted"
                 >
-                    <span class="font-medium">{{ c.name || c.email }}</span>
-                    <span v-if="c.name" class="text-muted-foreground">{{
-                        c.email
-                    }}</span>
-                    <button
-                        class="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-md border text-[11px] hover:bg-muted"
-                        title="Remove mentor"
-                        @click="emit('removeCurator', c)"
-                    >
-                        ×
-                    </button>
-                </span>
+                    <Layers class="size-[15px]" />
+                    Add from Template
+                </Link>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-90"
+                    @click="emit('openCreateSkill')"
+                >
+                    <Plus class="size-4" />
+                    Add Skill
+                </button>
             </div>
         </div>
 
-        <div v-if="skills.length">
-            <!-- Desktop/tablet: table view -->
-            <div class="hidden overflow-x-auto lg:block">
-                <table class="min-w-full text-xs sm:text-sm">
-                    <thead class="sticky top-0 z-10 bg-background">
-                        <tr class="border-b text-left text-muted-foreground">
-                            <th
-                                class="sticky left-0 bg-background px-2 py-1 sm:px-3 sm:py-2"
-                            >
-                                Skill to achieve
+        <template v-if="skills.length">
+            <!-- Desktop / tablet: table -->
+            <div class="mt-[18px] hidden overflow-x-auto lg:block">
+                <table class="w-full table-fixed border-collapse text-sm">
+                    <colgroup>
+                        <col class="w-[21%]" />
+                        <col class="w-[20%]" />
+                        <col />
+                        <col class="w-[126px]" />
+                        <col class="w-[112px]" />
+                        <col v-if="canEdit" class="w-[80px]" />
+                    </colgroup>
+                    <thead>
+                        <tr
+                            class="border-b text-left text-xs font-semibold tracking-[.4px] text-muted-foreground uppercase"
+                        >
+                            <th class="px-3 py-2.5">Skill to achieve</th>
+                            <th class="px-3 py-2.5">Description</th>
+                            <th class="px-3 py-2.5">Win Criteria</th>
+                            <th class="px-3 py-2.5">ETA</th>
+                            <th class="px-3 py-2.5">Status</th>
+                            <th v-if="canEdit" class="px-3 py-2.5">
+                                <span class="sr-only">Actions</span>
                             </th>
-                            <th class="px-2 py-1 sm:px-3 sm:py-2">
-                                Description
-                            </th>
-                            <th class="px-2 py-1 sm:px-3 sm:py-2">
-                                Win Criteria
-                            </th>
-                            <th class="px-2 py-1 sm:px-3 sm:py-2">Prio</th>
-                            <th class="px-2 py-1 sm:px-3 sm:py-2">ETA</th>
-                            <th class="px-2 py-1 sm:px-3 sm:py-2">Status</th>
-                            <th class="px-2 py-1 sm:px-3 sm:py-2"></th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr
-                            v-for="(s, si) in skills"
-                            :key="s.id"
-                            class="border-b align-top"
+                        <template
+                            v-for="(group, gi) in [openSkills, doneSkills]"
+                            :key="gi"
                         >
-                            <td
-                                class="sticky left-0 bg-background px-2 py-2 font-medium sm:px-3 sm:py-3"
+                            <tr
+                                v-if="gi === 1 && group.length"
+                                class="border-b"
                             >
-                                {{ s.skill }}
-                            </td>
-                            <td
-                                class="px-2 py-2 break-words whitespace-pre-line sm:px-3 sm:py-3"
-                            >
-                                {{ s.description }}
-                            </td>
-                            <td
-                                class="px-2 py-2 sm:px-3 sm:py-3"
-                                :data-tour="si === 0 ? 'win-criteria' : undefined"
-                            >
-                                <div
-                                    v-if="parseCriteriaItems(s.criteria).length"
-                                    class="flex flex-col gap-1.5"
+                                <td
+                                    :colspan="canEdit ? 6 : 5"
+                                    class="px-3 pt-3.5 pb-2 text-[12.5px] font-semibold tracking-[.4px] text-muted-foreground uppercase"
                                 >
-                                    <div
-                                        v-for="(c, i) in parseCriteriaItems(
-                                            s.criteria,
-                                        )"
-                                        :key="i"
-                                        class="flex w-full items-start gap-1"
+                                    <Check
+                                        class="mr-1 inline size-3.5 align-[-2px] text-primary"
+                                    />
+                                    Done · {{ group.length }}
+                                </td>
+                            </tr>
+                            <tr
+                                v-for="s in group"
+                                :key="s.id"
+                                class="group/row border-b align-top last:border-b-0"
+                                :class="
+                                    gi === 1
+                                        ? '[&>td]:opacity-55 [&>td]:transition-opacity focus-within:[&>td]:opacity-100 hover:[&>td]:opacity-100'
+                                        : ''
+                                "
+                                data-test="skill-row"
+                            >
+                                <td
+                                    class="relative py-[13px] pr-3 pl-[18px] font-semibold break-words"
+                                >
+                                    <span
+                                        class="absolute top-[11px] bottom-[11px] left-0 w-1 rounded-[3px]"
+                                        :class="prio(s, gi === 1).bar"
+                                        aria-hidden="true"
+                                        data-test="priority-bar"
+                                    ></span>
+                                    {{ s.skill }}
+                                    <span
+                                        class="mt-[5px] block text-xs font-medium"
+                                        :class="prio(s, gi === 1).text"
+                                        >● {{ s.priority }}</span
                                     >
-                                        <button
-                                            type="button"
-                                            class="inline-flex flex-1 cursor-pointer items-start justify-between rounded-md border border-border bg-muted px-2 py-1 text-left text-xs hover:bg-muted/70"
-                                            :title="'Click to add/view progress'"
-                                            @click="
-                                                emit('openProgressModal', s, i)
-                                            "
-                                        >
-                                            <span
-                                                class="break-words whitespace-normal"
-                                                >{{ c.text }}</span
-                                            >
-                                            <!-- attention dot for unseen curator actions for this criterion -->
-                                            <span
-                                                v-if="
-                                                    unseenByCriterion &&
-                                                    unseenByCriterion[
-                                                        `${s.pdp_id}:${s.id}:${i}`
-                                                    ]
-                                                "
-                                                class="ml-2 inline-flex items-center"
-                                            >
-                                                <span
-                                                    class="relative inline-flex"
-                                                >
-                                                    <span
-                                                        class="absolute inline-flex h-2 w-2 animate-ping rounded-full bg-amber-400 opacity-75"
-                                                    ></span>
-                                                    <span
-                                                        class="relative inline-flex h-2 w-2 rounded-full bg-amber-500"
-                                                    ></span>
-                                                </span>
-                                            </span>
-                                            <span
-                                                v-if="c.comment"
-                                                class="ml-2 shrink-0 text-muted-foreground"
-                                                >•</span
-                                            >
-                                        </button>
-                                        <button
-                                            v-if="selectedPdpIsEditable"
-                                            type="button"
-                                            class="inline-flex h-[22px] w-[22px] flex-none items-center justify-center rounded-md border text-[10px] hover:bg-muted"
-                                            :title="
-                                                c.done
-                                                    ? 'Mark as not done'
-                                                    : 'Mark as done'
-                                            "
-                                            @click.stop="
+                                </td>
+                                <td
+                                    class="px-3 py-[13px] break-words whitespace-pre-line text-muted-foreground"
+                                >
+                                    {{ s.description }}
+                                </td>
+                                <td
+                                    class="px-3 py-[13px]"
+                                    :data-tour="
+                                        s.id === firstSkillId
+                                            ? 'win-criteria'
+                                            : undefined
+                                    "
+                                >
+                                    <CriteriaChecklist
+                                        :skill="s"
+                                        :can-edit="canEdit"
+                                        :unseen-by-criterion="unseenByCriterion"
+                                        @toggle="
+                                            (i, done) =>
                                                 emit(
                                                     'toggleCriterionDone',
                                                     s,
                                                     i,
-                                                    !c.done,
+                                                    done,
                                                 )
-                                            "
-                                        >
-                                            <svg
-                                                v-if="!c.done"
-                                                xmlns="http://www.w3.org/2000/svg"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                                class="h-3 w-3"
-                                            >
-                                                <path
-                                                    fill-rule="evenodd"
-                                                    d="M3.5 10a6.5 6.5 0 1113 0 6.5 6.5 0 01-13 0zm9.204-2.79a1 1 0 10-1.414-1.414L8.5 8.586 7.21 7.296a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l3.494-3.5z"
-                                                    clip-rule="evenodd"
-                                                />
-                                            </svg>
-                                            <svg
-                                                v-else
-                                                xmlns="http://www.w3.org/2000/svg"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                                class="h-3 w-3 text-green-600"
-                                            >
-                                                <path
-                                                    fill-rule="evenodd"
-                                                    d="M16.704 5.29a1 1 0 010 1.414l-7.5 7.5a1 1 0 01-1.414 0l-3-3a1 1 0 111.414-1.414l2.293 2.293 6.793-6.793a1 1 0 011.414 0z"
-                                                    clip-rule="evenodd"
-                                                />
-                                            </svg>
-                                        </button>
-                                    </div>
-                                </div>
-                                <span v-else class="text-muted-foreground"
-                                    >—</span
+                                        "
+                                        @open="
+                                            (i) =>
+                                                emit('openProgressModal', s, i)
+                                        "
+                                    />
+                                </td>
+                                <td
+                                    class="px-3 py-[13px]"
+                                    :data-tour="
+                                        s.id === firstSkillId
+                                            ? 'eta-status'
+                                            : undefined
+                                    "
                                 >
-                            </td>
-                            <td class="px-2 py-2 sm:px-3 sm:py-3">
-                                {{ s.priority }}
-                            </td>
-                            <td
-                                class="px-2 py-2 sm:px-3 sm:py-3"
-                                :data-tour="si === 0 ? 'eta-status' : undefined"
-                            >
-                                {{ s.eta }}
-                            </td>
-                            <td class="px-2 py-2 sm:px-3 sm:py-3">
-                                <span
-                                    class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] whitespace-nowrap"
-                                    :class="statusBadgeClass(s.status)"
-                                >
-                                    {{ s.status }}
-                                </span>
-                            </td>
-                            <td class="px-2 py-2 text-right sm:px-3 sm:py-3">
-                                <div
-                                    class="flex justify-end gap-2"
-                                    v-if="selectedPdpIsEditable"
-                                >
+                                    <span
+                                        v-if="!s.eta && !canEdit"
+                                        class="text-muted-foreground"
+                                        >—</span
+                                    >
                                     <button
-                                        class="rounded border px-2 py-1 text-xs hover:bg-muted"
+                                        v-else
+                                        type="button"
+                                        class="inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] text-[13px] whitespace-nowrap enabled:cursor-pointer"
+                                        :class="etaClass(s)"
+                                        :disabled="!canEdit"
+                                        :title="
+                                            s.eta
+                                                ? etaIsOverdue(s.eta) &&
+                                                  s.status !== 'Done'
+                                                    ? 'Overdue'
+                                                    : 'ETA'
+                                                : 'Set ETA'
+                                        "
+                                        data-test="skill-eta"
                                         @click="emit('openEditSkill', s)"
                                     >
-                                        Edit
+                                        <Calendar class="size-3.5" />
+                                        {{
+                                            s.eta ? formatEta(s.eta) : 'Set ETA'
+                                        }}
                                     </button>
-                                    <button
-                                        class="rounded border px-2 py-1 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                                        @click="emit('deleteSkill', s.id)"
+                                </td>
+                                <td class="px-3 py-[13px]">
+                                    <span
+                                        class="inline-flex items-center rounded-md px-2 py-px text-xs font-medium whitespace-nowrap"
+                                        :class="statusBadgeClass(s.status)"
+                                        >{{ s.status }}</span
                                     >
-                                        Delete
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
+                                </td>
+                                <td v-if="canEdit" class="px-3 py-[13px]">
+                                    <div class="flex justify-end gap-0.5">
+                                        <button
+                                            type="button"
+                                            class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                                            title="Edit skill"
+                                            :aria-label="`Edit skill ${s.skill}`"
+                                            @click="emit('openEditSkill', s)"
+                                        >
+                                            <Pencil class="size-4" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="grid size-8 place-items-center rounded-lg text-[#dc2626] hover:bg-[#fdecec] dark:text-[#f07575] dark:hover:bg-[#351818]"
+                                            title="Delete skill"
+                                            :aria-label="`Delete skill ${s.skill}`"
+                                            @click="emit('deleteSkill', s.id)"
+                                        >
+                                            <Trash2 class="size-4" />
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </template>
                     </tbody>
                 </table>
             </div>
 
-            <!-- Mobile: cards view -->
-            <div class="space-y-3 lg:hidden">
+            <!-- Mobile: cards -->
+            <div class="mt-4 space-y-3 lg:hidden">
                 <article
-                    v-for="(s, si) in skills"
+                    v-for="(s, si) in [...openSkills, ...doneSkills]"
                     :key="s.id"
-                    class="rounded-lg border bg-background p-3 shadow-sm"
+                    class="relative overflow-hidden rounded-lg border bg-background py-3 pr-3 pl-5"
+                    :class="s.status === 'Done' ? 'opacity-60' : ''"
                 >
+                    <span
+                        class="absolute top-0 bottom-0 left-0 w-1"
+                        :class="prio(s, s.status === 'Done').bar"
+                        aria-hidden="true"
+                    ></span>
                     <header class="flex items-start justify-between gap-2">
-                        <h4 class="text-base leading-snug font-semibold">
-                            {{ s.skill }}
-                        </h4>
+                        <div>
+                            <h4 class="leading-snug font-semibold">
+                                {{ s.skill }}
+                            </h4>
+                            <span
+                                class="text-xs font-medium"
+                                :class="prio(s, s.status === 'Done').text"
+                                >● {{ s.priority }}</span
+                            >
+                        </div>
                         <span
-                            class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] whitespace-nowrap"
+                            class="inline-flex items-center rounded-md px-2 py-px text-xs font-medium whitespace-nowrap"
                             :class="statusBadgeClass(s.status)"
                             >{{ s.status }}</span
                         >
@@ -497,104 +425,66 @@ function onEmailInput(v: string) {
                         {{ s.description }}
                     </p>
                     <div
-                        v-if="parseCriteriaItems(s.criteria).length"
-                        class="mt-2 space-y-1.5"
+                        class="mt-2"
                         :data-tour="si === 0 ? 'win-criteria' : undefined"
                     >
-                        <div class="text-xs text-muted-foreground">
-                            Win criteria
-                        </div>
-                        <div
-                            v-for="(c, i) in parseCriteriaItems(s.criteria)"
-                            :key="i"
-                            class="flex w-full items-start gap-1"
-                        >
-                            <button
-                                type="button"
-                                class="inline-flex flex-1 cursor-pointer items-start justify-between rounded-md border border-border bg-muted px-2 py-1 text-left text-xs hover:bg-muted/70"
-                                :title="'Click to add/view progress'"
-                                @click="emit('openProgressModal', s, i)"
-                            >
-                                <span class="break-words whitespace-normal">{{
-                                    c.text
-                                }}</span>
-                                <span
-                                    v-if="c.comment"
-                                    class="ml-2 shrink-0 text-muted-foreground"
-                                    >•</span
-                                >
-                            </button>
-                            <button
-                                v-if="selectedPdpIsEditable"
-                                type="button"
-                                class="inline-flex h-[22px] w-[22px] flex-none items-center justify-center rounded-md border text-[10px] hover:bg-muted"
-                                :title="
-                                    c.done ? 'Mark as not done' : 'Mark as done'
-                                "
-                                @click.stop="
-                                    emit('toggleCriterionDone', s, i, !c.done)
-                                "
-                            >
-                                <svg
-                                    v-if="!c.done"
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 20 20"
-                                    fill="currentColor"
-                                    class="h-3 w-3"
-                                >
-                                    <path
-                                        fill-rule="evenodd"
-                                        d="M3.5 10a6.5 6.5 0 1113 0 6.5 6.5 0 01-13 0zm9.204-2.79a1 1 0 10-1.414-1.414L8.5 8.586 7.21 7.296a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l3.494-3.5z"
-                                        clip-rule="evenodd"
-                                    />
-                                </svg>
-                                <svg
-                                    v-else
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 20 20"
-                                    fill="currentColor"
-                                    class="h-3 w-3 text-green-600"
-                                >
-                                    <path
-                                        fill-rule="evenodd"
-                                        d="M16.704 5.29a1 1 0 010 1.414l-7.5 7.5a1 1 0 01-1.414 0l-3-3a1 1 0 111.414-1.414l2.293 2.293 6.793-6.793a1 1 0 011.414 0z"
-                                        clip-rule="evenodd"
-                                    />
-                                </svg>
-                            </button>
-                        </div>
+                        <CriteriaChecklist
+                            :skill="s"
+                            :can-edit="canEdit"
+                            :unseen-by-criterion="unseenByCriterion"
+                            @toggle="
+                                (i, done) =>
+                                    emit('toggleCriterionDone', s, i, done)
+                            "
+                            @open="(i) => emit('openProgressModal', s, i)"
+                        />
                     </div>
                     <footer
-                        class="mt-3 flex flex-wrap items-center justify-between gap-2"
+                        class="mt-2 flex items-center justify-between gap-2"
                     >
-                        <div
-                            class="text-xs text-muted-foreground"
+                        <button
+                            v-if="s.eta || canEdit"
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] text-[13px] whitespace-nowrap"
+                            :class="etaClass(s)"
+                            :disabled="!canEdit"
                             :data-tour="si === 0 ? 'eta-status' : undefined"
+                            @click="emit('openEditSkill', s)"
                         >
-                            Prio:
-                            <span class="font-medium">{{ s.priority }}</span
-                            ><span v-if="s.eta"> · ETA: {{ s.eta }}</span>
-                        </div>
-                        <div class="flex gap-2" v-if="selectedPdpIsEditable">
+                            <Calendar class="size-3.5" />
+                            {{ s.eta ? formatEta(s.eta) : 'Set ETA' }}
+                        </button>
+                        <div v-if="canEdit" class="ml-auto flex gap-0.5">
                             <button
-                                class="rounded border px-2 py-1 text-xs hover:bg-muted"
+                                type="button"
+                                class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                                :aria-label="`Edit skill ${s.skill}`"
                                 @click="emit('openEditSkill', s)"
                             >
-                                Edit
+                                <Pencil class="size-4" />
                             </button>
                             <button
-                                class="rounded border px-2 py-1 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                                type="button"
+                                class="grid size-8 place-items-center rounded-lg text-[#dc2626] hover:bg-[#fdecec] dark:text-[#f07575] dark:hover:bg-[#351818]"
+                                :aria-label="`Delete skill ${s.skill}`"
                                 @click="emit('deleteSkill', s.id)"
                             >
-                                Delete
+                                <Trash2 class="size-4" />
                             </button>
                         </div>
                     </footer>
                 </article>
             </div>
+        </template>
+        <div v-else class="px-2.5 py-8 text-center">
+            <p class="mb-3.5 text-sm text-muted-foreground">
+                There are no skills in this PDP yet.
+            </p>
         </div>
-        <p v-else class="text-sm text-muted-foreground">
-            No skills in this PDP. Add the first one.
+
+        <p class="mt-3.5 text-[13px] text-muted-foreground">
+            Tick a criterion when it’s done. Click its text to add a progress
+            entry for the mentor.
         </p>
     </template>
     <p v-else class="text-sm text-muted-foreground">
