@@ -128,6 +128,48 @@ class ProfessionalLevelService
     }
 
     /**
+     * Current level titles for many users at once, worked out live like current()
+     * (starting level threshold + closed skills of published PDPs), with one query
+     * for the closed skills. Doesn't write current_level_key.
+     *
+     * @param  iterable<User>  $users
+     * @return array<int, string|null>  user id => level title
+     */
+    public function currentTitlesFor(iterable $users): array
+    {
+        $users = collect($users);
+        $levels = $this->levels();
+        if ($users->isEmpty() || empty($levels)) {
+            return $users->mapWithKeys(fn (User $u) => [$u->id => null])->all();
+        }
+
+        $closed = DB::table('pdp_skills')
+            ->join('pdps', 'pdps.id', '=', 'pdp_skills.pdp_id')
+            ->whereIn('pdps.user_id', $users->pluck('id')->all())
+            ->where('pdps.is_draft', false)
+            ->where('pdp_skills.status', 'Done')
+            ->groupBy('pdps.user_id')
+            ->selectRaw('pdps.user_id as uid, COUNT(*) as n')
+            ->pluck('n', 'uid');
+
+        $out = [];
+        foreach ($users as $u) {
+            $effective = $this->baseThresholdForUser($u, $levels) + (int) ($closed[$u->id] ?? 0);
+            $title = $levels[0]['title'];
+            foreach ($levels as $lvl) {
+                if ($effective >= (int) $lvl['threshold']) {
+                    $title = $lvl['title'];
+                } else {
+                    break;
+                }
+            }
+            $out[$u->id] = (string) $title;
+        }
+
+        return $out;
+    }
+
+    /**
      * Get base threshold for the user based on selected starting level key.
      */
     public function baseThresholdForUser(User $user, ?array $levels = null): int

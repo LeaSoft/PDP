@@ -360,7 +360,8 @@ function onBeforeUnload(e: BeforeUnloadEvent) {
 
 async function searchUsers(q: string): Promise<PickedUser[]> {
     const data = await fetchJson(
-        '/users.search.json?q=' + encodeURIComponent(q),
+        // The whole team (up to 100), you first, each with their level
+        '/users.search.json?include_me=1&limit=100&q=' + encodeURIComponent(q),
     );
     return Array.isArray(data) ? data : [];
 }
@@ -473,8 +474,8 @@ const inputCls =
                                 v-model="mentors"
                                 input-id="cp-mentors"
                                 placeholder="Add mentors"
-                                :me="isMe(owner[0]) ? null : me"
-                                :exclude-ids="ownerId != null ? [ownerId] : []"
+                                :me="me"
+                                :owner-id="ownerId"
                                 :search="searchUsers"
                                 :invalid="!!errors.mentors"
                                 :disabled="!!submitting"

@@ -63,6 +63,8 @@ interface Curator {
     id: number;
     name?: string;
     email: string;
+    /** Professional level title (from the user search). */
+    level?: string | null;
 }
 
 // State
@@ -994,8 +996,11 @@ async function publishDraft(p: Pdp) {
     }
 }
 
+// People pickers in the PDP modal: the whole team (up to 100), you first, with levels
 async function searchUsers(q: string): Promise<Curator[]> {
-    const data = await http('/users.search.json?q=' + encodeURIComponent(q));
+    const data = await http(
+        '/users.search.json?include_me=1&limit=100&q=' + encodeURIComponent(q),
+    );
     return Array.isArray(data) ? data : [];
 }
 
@@ -1271,28 +1276,29 @@ const userOptions = ref<Curator[]>([]);
 const userOptionsFor = ref<string | null>(null);
 let userSearchTimer: number | null = null;
 
-watch(
-    curatorEmail,
-    (v) => {
-        if (userSearchTimer) clearTimeout(userSearchTimer as any);
-        userSearchTimer = window.setTimeout(async () => {
-            try {
-                const data = await http(
-                    '/users.search.json?q=' + encodeURIComponent(v.trim()),
-                );
-                // A slower, older search must not overwrite newer results
-                if (v !== curatorEmail.value) return;
-                userOptions.value = Array.isArray(data) ? data : [];
-                userOptionsFor.value = v;
-            } catch {
-                if (v !== curatorEmail.value) return;
-                userOptions.value = [];
-                userOptionsFor.value = v;
-            }
-        }, 200);
-    },
-    { immediate: true },
-);
+// Runs only while the "Assign mentor" / "Share PDP" picker is open (it asks on open),
+// not on every page load
+function searchPickerUsers(v: string) {
+    if (userSearchTimer) clearTimeout(userSearchTimer as any);
+    userSearchTimer = window.setTimeout(async () => {
+        try {
+            // The whole team (up to 100), you first, with levels
+            const data = await http(
+                '/users.search.json?include_me=1&limit=100&q=' +
+                    encodeURIComponent(v.trim()),
+            );
+            // A slower, older search must not overwrite newer results
+            if (v !== curatorEmail.value) return;
+            userOptions.value = Array.isArray(data) ? data : [];
+            userOptionsFor.value = v;
+        } catch {
+            if (v !== curatorEmail.value) return;
+            userOptions.value = [];
+            userOptionsFor.value = v;
+        }
+    }, 200);
+}
+watch(curatorEmail, (v) => searchPickerUsers(v));
 
 async function assignCurator(u: Curator) {
     if (!selectedPdpId.value) return;
@@ -1636,10 +1642,17 @@ async function refreshUnseen() {
                         :options-ready="userOptionsFor === curatorEmail"
                         :read-only="isClosed"
                         :hide-share="isDraft"
+                        :me-id="me?.id ?? null"
+                        :owner-id="
+                            isDraft
+                                ? (selectedPdp.draft_owner?.id ?? null)
+                                : (me?.id ?? null)
+                        "
                         @assignCurator="assignCurator"
                         @shareToUser="shareToUser"
                         @removeCurator="removeCurator"
                         @update:curatorEmail="(val) => (curatorEmail = val)"
+                        @open="searchPickerUsers(curatorEmail)"
                     />
                     <!-- Phones: the actions fill their own row -->
                     <div

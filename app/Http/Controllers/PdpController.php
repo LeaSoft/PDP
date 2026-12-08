@@ -235,24 +235,48 @@ class PdpController extends Controller
     }
 
     // Quick users search by name or email for dropdown suggestions
+    /**
+     * Quick users search by name or email for the people pickers.
+     * Each user comes with `level` (title of their current professional level).
+     * include_me=1 puts the current user first (you can be a mentor of a PDP you
+     * create for someone else); otherwise they are left out (sharing, assigning to yourself).
+     * limit: 1–100 (default 10); the pickers ask for the whole team.
+     */
     public function usersSearch(Request $request)
     {
         $q = trim((string) $request->query('q', ''));
         $limit = (int) $request->query('limit', 10);
-        $limit = max(1, min($limit, 20));
-        // Skip the current user: you can't share with or mentor yourself
-        $query = User::query()->select('id', 'name', 'email')->whereKeyNot($request->user()->id)->orderBy('name');
+        $limit = max(1, min($limit, 100));
+        $me = $request->user();
+        $includeMe = $request->boolean('include_me');
+
+        $query = User::query()
+            ->select('id', 'name', 'email', 'pro_level_key')
+            ->when(! $includeMe, fn ($w) => $w->whereKeyNot($me->id))
+            ->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$me->id])
+            ->orderBy('name');
         if ($q !== '') {
-            $query->where(function ($w) use ($q) {
-                $w->where('email', 'like', '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%')
-                    ->orWhere('name', 'like', '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%');
+            // Escape LIKE wildcards and the escape character itself; ESCAPE works on MySQL and SQLite
+            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
+            $query->where(function ($w) use ($like) {
+                $w->whereRaw("email LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("name LIKE ? ESCAPE '!'", [$like]);
             });
         }
         // Optionally restrict to company domain (uncomment if needed)
         // $query->where('email', 'like', '%@leasoft.org');
-        $users = $query->limit($limit)->get();
 
-        return response()->json($users);
+        $found = $query->limit($limit)->get();
+        // Worked out live (starting level + closed skills), as on the profile
+        $titles = app(\App\Services\ProfessionalLevelService::class)->currentTitlesFor($found);
+        $users = $found->map(fn (User $u) => [
+            'id' => $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+            'level' => $titles[$u->id] ?? null,
+        ]);
+
+        return response()->json($users->values());
     }
 
     public function show(Request $request, Pdp $pdp)
