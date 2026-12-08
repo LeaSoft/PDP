@@ -152,12 +152,12 @@ onBeforeUnmount(() => {
 <template>
     <Head title="User Levels" />
     <AppLayout title="User Levels">
-        <div class="p-6">
+        <div class="p-4 md:p-6">
             <div class="mb-4 flex flex-wrap items-center justify-end gap-2">
                 <input
                     v-model="search"
                     type="search"
-                    class="w-64 rounded border border-border/80 bg-background px-2 py-1 text-sm"
+                    class="w-full rounded border border-border/80 bg-background px-2 py-1 text-sm sm:w-64"
                     placeholder="Search by name or email"
                     aria-label="Search by name or email"
                 />
@@ -165,7 +165,8 @@ onBeforeUnmount(() => {
 
             <div class="overflow-hidden rounded-md border">
                 <div class="overflow-x-auto">
-                    <table class="w-full table-auto text-sm">
+                    <!-- Phones: rows become cards (table-cards in app.css) -->
+                    <table class="table-cards w-full table-auto text-sm">
                         <thead class="bg-muted/40">
                             <tr>
                                 <th
@@ -213,13 +214,22 @@ onBeforeUnmount(() => {
                                 :key="row.user_id"
                                 class="border-t"
                             >
-                                <td class="px-3 py-2 align-top">
+                                <td
+                                    class="px-3 py-2 align-top"
+                                    data-label="Name"
+                                >
                                     {{ row.name }}
                                 </td>
-                                <td class="px-3 py-2 align-top">
+                                <td
+                                    class="px-3 py-2 align-top"
+                                    data-label="Email"
+                                >
                                     {{ row.email }}
                                 </td>
-                                <td class="px-3 py-2 align-top">
+                                <td
+                                    class="px-3 py-2 align-top"
+                                    data-label="Start level"
+                                >
                                     <select
                                         class="w-full rounded border border-border/80 bg-background px-2 py-1 text-xs text-foreground"
                                         :aria-label="`Starting level of ${row.name}`"
@@ -246,7 +256,10 @@ onBeforeUnmount(() => {
                                         </option>
                                     </select>
                                 </td>
-                                <td class="px-3 py-2 align-top">
+                                <td
+                                    class="px-3 py-2 align-top"
+                                    data-label="Current level"
+                                >
                                     {{ levelLabel(row.current_level_key) }}
                                 </td>
                             </tr>
@@ -255,7 +268,7 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div
-                    class="flex items-center justify-between border-t px-3 py-2 text-xs"
+                    class="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs"
                 >
                     <div class="flex items-center gap-2">
                         <span>Rows per page</span>
@@ -280,7 +293,9 @@ onBeforeUnmount(() => {
                         >
                             Prev
                         </button>
-                        <span>Page {{ pageNum }} / {{ totalPages }}</span>
+                        <span class="whitespace-nowrap"
+                            >Page {{ pageNum }} / {{ totalPages }}</span
+                        >
                         <button
                             class="rounded border px-2 py-1"
                             :disabled="pageNum >= totalPages"

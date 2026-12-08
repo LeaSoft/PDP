@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, computed, nextTick } from 'vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Head } from '@inertiajs/vue3';
 import { fetchJson } from '@/lib/csrf';
@@ -156,9 +156,20 @@ async function loadPendingApprovals(userId: number) {
     }
 }
 
+const approvalsPanel = ref<HTMLElement | null>(null);
+
 function selectMentee(userId: number) {
     selectedUserId.value = userId;
     loadPendingApprovals(userId);
+    // Phones: the panel is under the mentee list, so bring it into view
+    if (window.matchMedia('(max-width: 767px)').matches) {
+        nextTick(() =>
+            approvalsPanel.value?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+            }),
+        );
+    }
 }
 
 function formatDate(dateStr: string): string {
@@ -257,12 +268,13 @@ onMounted(() => {
     <Head title="Mentees List" />
 
     <AppLayout title="Mentees List">
-        <div class="flex h-full flex-1 flex-col gap-4 rounded-xl p-6">
+        <div class="flex h-full flex-1 flex-col gap-4 rounded-xl p-4 md:p-6">
 
-            <div class="flex flex-1 gap-4 overflow-hidden">
+            <!-- Phones: mentees above their PDPs; wider screens: side by side -->
+            <div class="flex flex-1 flex-col gap-4 md:flex-row md:overflow-hidden">
                 <!-- Left Column: Users List -->
                 <div
-                    class="w-80 flex-shrink-0 overflow-y-auto rounded-xl border border-sidebar-border/70 p-3 dark:border-sidebar-border"
+                    class="w-full flex-shrink-0 overflow-y-auto rounded-xl md:w-80 border border-sidebar-border/70 p-3 dark:border-sidebar-border"
                 >
                     <h2 class="mb-3 text-sm font-semibold">Assigned Users</h2>
 
@@ -313,7 +325,8 @@ onMounted(() => {
 
                 <!-- Right Column: Selected User's PDP -->
                 <div
-                    class="flex-1 overflow-y-auto rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border"
+                    ref="approvalsPanel"
+                    class="min-w-0 flex-1 scroll-mt-16 overflow-y-auto rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border"
                 >
                     <div v-if="!selectedMentee" class="text-sm text-muted-foreground">
                         Select a user to view their pending approvals

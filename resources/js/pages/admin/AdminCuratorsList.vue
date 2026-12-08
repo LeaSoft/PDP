@@ -114,12 +114,13 @@ async function nudge(row: Row) {
 <template>
     <Head title="Admin · Mentors" />
     <AdminLayout>
-        <div class="mb-4 flex items-center justify-end">
-            <div class="flex items-center gap-2 text-xs">
-                <label
+        <div class="mb-4 flex md:justify-end">
+            <!-- Filters: caption above the field; they wrap on narrow screens -->
+            <div class="flex flex-wrap items-end gap-3 text-xs">
+                <label class="flex flex-col gap-1 text-muted-foreground"
                     >Overloaded only
                     <select
-                        class="ml-1 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
+                        class="rounded border border-border/80 bg-background px-2 py-1 text-foreground"
                         v-model.number="overloaded"
                         @change="
                             pageNum = 1;
@@ -142,6 +143,7 @@ async function nudge(row: Row) {
             :page="pageNum"
             :per-page="perPage"
             :sort-by="sortBy"
+            default-sort-by="pending_entries_count"
             :sort-dir="sortDir as any"
             :loading="loading"
             :row-class="rowClass"

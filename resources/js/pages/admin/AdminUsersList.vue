@@ -173,12 +173,13 @@ onMounted(() => {
 <template>
     <Head title="Admin · Users" />
     <AdminLayout>
-        <div class="mb-4 flex items-center justify-end">
-            <div class="flex items-center gap-2 text-xs">
-                <label
+        <div class="mb-4 flex md:justify-end">
+            <!-- Filters: caption above the field; they wrap on narrow screens -->
+            <div class="flex flex-wrap items-end gap-3 text-xs">
+                <label class="flex flex-col gap-1 text-muted-foreground"
                     >Active last (days)
                     <input
-                        class="ml-1 w-20 rounded border px-2 py-1"
+                        class="w-20 rounded border bg-background px-2 py-1 text-foreground"
                         type="number"
                         min="0"
                         v-model.number="activeLastDays"
@@ -199,6 +200,7 @@ onMounted(() => {
             :page="pageNum"
             :per-page="perPage"
             :sort-by="sortBy"
+            default-sort-by="last_activity_at"
             :sort-dir="sortDir as any"
             :loading="loading"
             @update:page="pageNum = $event"
