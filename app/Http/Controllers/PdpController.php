@@ -254,8 +254,12 @@ class PdpController extends Controller
 
     public function curators(Request $request, Pdp $pdp)
     {
-        // Only owner can list curators
-        abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        // The owner and the PDP's mentors see who mentors it (only the owner changes it)
+        $me = (int) $request->user()->id;
+        abort_unless(
+            (int) $pdp->user_id === $me || (! $pdp->is_draft && $pdp->curators()->where('users.id', $me)->exists()),
+            Response::HTTP_FORBIDDEN,
+        );
         if ($pdp->is_draft) {
             return response()->json($this->withDraftPeople($pdp)->getAttribute('draft_mentors'));
         }

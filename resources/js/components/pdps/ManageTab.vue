@@ -27,6 +27,7 @@ export type PdpSkill = {
     why?: string | null;
     criteria?: string;
     pending?: Record<string, number>;
+    entries?: Record<string, number>;
     priority: 'Low' | 'Medium' | 'High';
     eta?: string;
     status: 'Planned' | 'In Progress' | 'Done' | 'Blocked';

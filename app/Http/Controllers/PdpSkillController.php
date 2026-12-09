@@ -26,24 +26,31 @@ class PdpSkillController extends Controller
         $this->authorizePdp($request, $pdp);
         $skills = $this->service->getSkills($pdp);
 
-        // Entries waiting for a mentor's approval, per criterion: { "<index>": count }
-        $pending = DB::table('pdp_skill_criterion_progress')
+        // Progress entries per criterion: all of them ("· 2 entries") and those
+        // waiting for a mentor's approval; { "<index>": count }
+        $rows = DB::table('pdp_skill_criterion_progress')
             ->whereIn('pdp_skill_id', $skills->pluck('id'))
-            ->where('status', 'pending')
             ->groupBy('pdp_skill_id', 'criterion_index')
-            ->selectRaw('pdp_skill_id, criterion_index, COUNT(*) as n')
+            ->selectRaw("pdp_skill_id, criterion_index, COUNT(*) as n, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as p")
             ->get();
-        $bySkill = [];
+        $pending = [];
+        $entries = [];
         $criteriaCount = $skills->mapWithKeys(fn ($s) => [$s->id => count($this->service->parseCriteriaItems((string) ($s->criteria ?? '')))]);
-        foreach ($pending as $row) {
+        foreach ($rows as $row) {
+            $skillId = (int) $row->pdp_skill_id;
+            $index = (string) $row->criterion_index;
             // Entries of a criterion that was removed are not shown
-            if ((int) $row->criterion_index >= ($criteriaCount[(int) $row->pdp_skill_id] ?? 0)) {
+            if ((int) $index >= ($criteriaCount[$skillId] ?? 0)) {
                 continue;
             }
-            $bySkill[(int) $row->pdp_skill_id][(string) $row->criterion_index] = (int) $row->n;
+            $entries[$skillId][$index] = (int) $row->n;
+            if ((int) $row->p > 0) {
+                $pending[$skillId][$index] = (int) $row->p;
+            }
         }
         foreach ($skills as $skill) {
-            $skill->setAttribute('pending', (object) ($bySkill[$skill->id] ?? []));
+            $skill->setAttribute('pending', (object) ($pending[$skill->id] ?? []));
+            $skill->setAttribute('entries', (object) ($entries[$skill->id] ?? []));
         }
 
         return response()->json($skills);
