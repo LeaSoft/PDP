@@ -84,13 +84,16 @@ class PdpSkillService
         $this->assertIndex($index, $items);
         $items[$index]['done'] = (bool)$done;
 
-        // Auto-update status based on all criteria completion (only if there is at least one criterion)
-        $allDone = !empty($items);
-        if ($allDone) {
-            foreach ($items as $it) {
-                if (empty($it['done'])) { $allDone = false; break; }
+        // Auto-update status from the criteria (only if there is at least one criterion):
+        // all ticked → Done; an untick brings a Done skill back → In Progress. Blocked stays
+        // until someone unblocks it, and a tick never takes a Done skill back.
+        if (!empty($items) && $skill->status !== 'Blocked') {
+            $allDone = ! in_array(false, array_map(fn ($it) => ! empty($it['done']), $items), true);
+            if ($allDone) {
+                $skill->status = 'Done';
+            } elseif (! $done || $skill->status !== 'Done') {
+                $skill->status = 'In Progress';
             }
-            $skill->status = $allDone ? 'Done' : 'In Progress';
         }
 
         $skill->criteria = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

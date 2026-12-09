@@ -32,6 +32,8 @@ class Pdp extends Model
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'is_draft' => 'boolean',
+        // Owner checks compare with === to the user's int id, whatever the DB driver returns
+        'user_id' => 'integer',
         'draft_mentor_ids' => 'array',
     ];
 
