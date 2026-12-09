@@ -4,13 +4,21 @@ import { parseCriteriaItems } from '@/utils/criteria';
 import { Check } from 'lucide-vue-next';
 import { computed } from 'vue';
 
-type Skill = { id: number; pdp_id: number; criteria?: string };
+type Skill = {
+    id: number;
+    pdp_id: number;
+    criteria?: string;
+    /** Entries waiting for a mentor's approval, by criterion index */
+    pending?: Record<string, number>;
+};
 
 // Win criteria as checkboxes: tick = done (row turns green), text opens the progress entries.
 const props = defineProps<{
     skill: Skill;
     canEdit: boolean;
     unseenByCriterion?: Record<string, unknown>;
+    /** You are a mentor of this PDP: pending entries are yours to approve */
+    approver?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -73,6 +81,21 @@ const items = computed(() => parseCriteriaItems(props.skill.criteria));
                             class="relative inline-flex size-2 rounded-full bg-amber-500"
                         ></span>
                     </span>
+                    <span
+                        v-if="skill.pending?.[i]"
+                        class="ml-1.5 inline-flex rounded-full px-1.5 py-px align-middle text-[11px] font-semibold whitespace-nowrap"
+                        :class="
+                            approver
+                                ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                : 'bg-muted text-muted-foreground'
+                        "
+                        :data-test="`pending-${i}`"
+                        >{{
+                            approver
+                                ? `${skill.pending[i]} to approve`
+                                : 'waiting for approval'
+                        }}</span
+                    >
                     <span
                         v-if="c.comment"
                         class="ml-1 text-xs text-muted-foreground"

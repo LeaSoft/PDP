@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HelpTip from '@/components/common/HelpTip.vue';
 import AnnexTab from '@/components/pdps/AnnexTab.vue';
 import ManageTab from '@/components/pdps/ManageTab.vue';
 import PdpFormModal from '@/components/pdps/modals/PdpFormModal.vue';
@@ -38,6 +39,9 @@ export type Pdp = {
     is_draft?: boolean;
     draft_owner?: { id: number; name?: string; email: string } | null;
     draft_mentors?: { id: number; name?: string; email: string }[];
+    /** Mentees' PDPs: entries waiting for your approval and the first of them */
+    pending_count?: number;
+    first_pending?: { skill_id: number; criterion_index: number } | null;
 };
 
 export type PdpSkill = {
@@ -47,6 +51,7 @@ export type PdpSkill = {
     description?: string;
     why?: string | null;
     criteria?: string;
+    pending?: Record<string, number>;
     priority: 'Low' | 'Medium' | 'High';
     eta?: string;
     status: 'Planned' | 'In Progress' | 'Done' | 'Blocked';
@@ -76,35 +81,24 @@ const skills = ref<PdpSkill[]>([]);
 const curators = ref<Curator[]>([]);
 const templateOptions = ref<TemplateOption[]>([]);
 
-// Collapsible sections state
-const collapseOwned = ref(false);
-const collapseShared = ref(false);
-
-try {
-    // Restore from localStorage
-    const co = localStorage.getItem('pdp.collapseOwned');
-    const cs = localStorage.getItem('pdp.collapseShared');
-    collapseOwned.value = co === '1';
-    collapseShared.value = cs === '1';
-} catch {}
-
-watch(collapseOwned, (v) => {
-    try {
-        localStorage.setItem('pdp.collapseOwned', v ? '1' : '0');
-    } catch {}
-});
-watch(collapseShared, (v) => {
-    try {
-        localStorage.setItem('pdp.collapseShared', v ? '1' : '0');
-    } catch {}
-});
-
 // /pdps/{id} renders this page as one PDP (Skills / Progress & Annex tabs);
 // /pdps is the list, and a card click opens the PDP page.
 const props = defineProps<{ pdpId?: number | null }>();
 const isPdpPage = computed(() => Boolean(props.pdpId));
 // Set once the PDP lists have loaded, so "not found" is not shown while loading.
 const pdpsLoaded = ref(false);
+// The PDP list could not be loaded (offline, server error)
+const listFailed = ref(false);
+async function retryList() {
+    listFailed.value = false;
+    try {
+        await Promise.all([loadPdps(), loadSharedPdps(true)]);
+        pdpsLoaded.value = true;
+        refreshUnseen();
+    } catch {
+        listFailed.value = true;
+    }
+}
 
 // Tabs
 const activeTab = ref<'Manage' | 'Annex'>('Manage');
@@ -237,7 +231,8 @@ function statusBadgeClass(status: string) {
         return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300';
     return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
 }
-const { refreshPendingApprovalsCount } = usePendingApprovalsCount();
+const { pendingApprovalsCount, refreshPendingApprovalsCount } =
+    usePendingApprovalsCount();
 
 // Annex state
 const annex = ref<any | null>(null);
@@ -424,6 +419,11 @@ const progressState = reactive<{
 
 function closeProgressModal() {
     showProgressModal.value = false;
+    // "to approve" / "waiting for approval" marks follow what was done in the modal
+    if (selectedPdpId.value)
+        loadSkills(selectedPdpId.value).catch(() => {
+            // the marks stay as they were
+        });
 }
 
 useEscapableModal(showProgressModal, closeProgressModal);
@@ -560,6 +560,13 @@ async function toggleCriterionDone(s: PdpSkill, index: number, done: boolean) {
 async function saveCuratorComment(id: number) {
     try {
         const comment = (progressState.commentDrafts[id] || '').trim();
+        // Returning needs a reason: the owner has to know what to change
+        if (!comment) {
+            notifyError(
+                'Write what should be changed before returning the entry',
+            );
+            return;
+        }
         await http(
             `/pdps/${progressState.pdp_id}/skills/${progressState.skill_id}/criteria/${progressState.index}/progress/${id}/comment.json`,
             {
@@ -571,6 +578,7 @@ async function saveCuratorComment(id: number) {
         await loadProgressEntries();
         // The comment returns the entry (status rejected): update the approvals badge
         await refreshPendingApprovalsCount();
+        notifySuccess('Entry returned · the owner sees your comment');
     } catch (e: any) {
         notifyError('Failed to save comment: ' + (e?.message || 'Error'));
     }
@@ -621,11 +629,19 @@ async function approveProgressEntry(id: number) {
                 method: 'POST',
             },
         );
-        await loadProgressEntries();
-        await refreshPendingApprovalsCount(); // PDP List badge in the sidebar
     } catch (e: any) {
         notifyError('Failed to approve entry: ' + (e?.message || 'Error'));
+        return;
     }
+    notifySuccess('Entry approved · the criterion is marked as done');
+    // The entries, the badge and the ticked criterion behind the modal; a failure
+    // here is not a failed approval
+    loadProgressEntries().catch(() => {});
+    refreshPendingApprovalsCount().catch(() => {});
+    if (selectedPdpId.value)
+        loadSkills(selectedPdpId.value).catch(() => {
+            // shown on the next load
+        });
 }
 
 const xsrf = () => {
@@ -668,10 +684,12 @@ async function loadPdps() {
     pdps.value = await http('/pdps.json?with_drafts=1');
 }
 
-async function loadSharedPdps() {
+/** strict: a failure is thrown (the list then offers "Try again"), not shown as "no mentees" */
+async function loadSharedPdps(strict = false) {
     try {
         sharedPdps.value = await http('/pdps.shared.json');
-    } catch {
+    } catch (e) {
+        if (strict) throw e;
         sharedPdps.value = [];
     }
 }
@@ -1003,6 +1021,16 @@ async function searchUsers(q: string): Promise<Curator[]> {
         '/users.search.json?include_me=1&limit=100&q=' + encodeURIComponent(q),
     );
     return Array.isArray(data) ? data : [];
+}
+
+// "N to approve" on a mentee's PDP: open its first entry waiting for approval
+function openApproval(p: Pdp) {
+    const f = p.first_pending;
+    router.visit(
+        f
+            ? `/pdps/${p.id}?skill=${f.skill_id}&criterion=${f.criterion_index}`
+            : `/pdps/${p.id}`,
+    );
 }
 
 // "Add PDP" opens the Create PDP page
@@ -1405,7 +1433,21 @@ onMounted(async () => {
         router.visit('/pdps/new', { replace: true });
         return;
     }
-    await Promise.all([loadPdps(), loadSharedPdps(), loadTemplateOptions()]);
+    try {
+        await Promise.all([
+            loadPdps(),
+            loadSharedPdps(true),
+            loadTemplateOptions(),
+        ]);
+    } catch {
+        // The list offers "Try again"; a PDP page says so in a toast
+        listFailed.value = true;
+        if (isPdpPage.value)
+            notifyError(
+                'Couldn’t load the PDP. Refresh the page to try again.',
+            );
+        return;
+    }
     pdpsLoaded.value = true;
     // Ensure unseen badges are available on initial page open (without deep links)
     if (!deepPdp) {
@@ -1547,18 +1589,19 @@ async function refreshUnseen() {
                 :pdps="pdps"
                 :shared-pdps="sharedPdps"
                 :selected-pdp-id="null"
-                :collapse-owned="collapseOwned"
-                :collapse-shared="collapseShared"
                 active-tab="Manage"
                 :unseen-by-pdp="unseenByPdp"
                 :me-id="me?.id ?? null"
                 :publishing-id="publishingDraftId"
+                :to-approve="pendingApprovalsCount"
+                :loaded="pdpsLoaded"
+                :load-failed="listFailed"
+                @retry="retryList"
                 @publishDraft="publishDraft"
-                @update:collapseOwned="(val) => (collapseOwned = val)"
-                @update:collapseShared="(val) => (collapseShared = val)"
                 @selectPdp="openPdpPage"
                 @selectPdpFromShared="openPdpPage"
                 @openCreatePdp="openCreatePdp"
+                @openApproval="openApproval"
                 @openEditPdp="openEditPdp"
             />
 
@@ -1575,7 +1618,7 @@ async function refreshUnseen() {
                         aria-hidden="true"
                     />
                     <div class="min-w-0 flex-1">
-                        <b>This is a draft. Only you can see it.</b>
+                        <b>Draft — only you can see it.</b>
                         After publishing, it’s visible to
                         {{
                             selectedPdp.draft_owner
@@ -1594,7 +1637,7 @@ async function refreshUnseen() {
                         type="button"
                         class="rounded-lg bg-primary px-3 py-1.5 text-[13px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
                         :disabled="publishingDraftId === selectedPdp.id"
-                        title="The person in “PDP for” and the mentors will see the PDP."
+                        data-test="pdp-draft-publish"
                         @click="publishDraft(selectedPdp)"
                     >
                         {{
@@ -1603,6 +1646,9 @@ async function refreshUnseen() {
                                 : 'Publish'
                         }}
                     </button>
+                    <HelpTip
+                        text="The person in “PDP for” and the mentors will see the PDP. Both are required to publish."
+                    />
                 </div>
 
                 <!-- Blocked: the reason, for the owner and the mentors -->
@@ -1776,6 +1822,7 @@ async function refreshUnseen() {
                             :skills="skills"
                             :unseen-by-criterion="unseenByCriterion"
                             :unseen-totals="unseenTotals"
+                            :approver="canReviewEntries"
                             @openCreateSkill="openCreateSkill"
                             @openEditSkill="openEditSkill"
                             @deleteSkill="deleteSkill"
@@ -1946,7 +1993,7 @@ async function refreshUnseen() {
                                                             ? 'Approved'
                                                             : e.status ===
                                                                 'rejected'
-                                                              ? 'Rejected'
+                                                              ? 'Returned'
                                                               : 'Pending'
                                                     }}</span
                                                 >
@@ -1960,14 +2007,16 @@ async function refreshUnseen() {
                                                             'pending' &&
                                                         canReviewEntries
                                                     "
-                                                    class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
+                                                    class="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                                                    title="Approve: the entry goes to the annex and the criterion is marked as done"
+                                                    data-test="entry-approve"
                                                     @click="
                                                         approveProgressEntry(
                                                             e.id,
                                                         )
                                                     "
                                                 >
-                                                    Approve
+                                                    ✓ Approve
                                                 </button>
                                                 <button
                                                     v-if="
@@ -1975,12 +2024,14 @@ async function refreshUnseen() {
                                                             'pending' &&
                                                         canReviewEntries
                                                     "
-                                                    class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
+                                                    class="rounded-md border border-amber-400 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 dark:border-amber-600 dark:text-amber-200 dark:hover:bg-amber-950/40"
+                                                    title="Return the entry to the owner with a comment on what to change"
+                                                    data-test="entry-return"
                                                     @click="
                                                         editCommentFor(e.id)
                                                     "
                                                 >
-                                                    Comment
+                                                    ↩ Return
                                                 </button>
                                                 <button
                                                     v-if="
@@ -2058,18 +2109,18 @@ async function refreshUnseen() {
                                                 "
                                                 rows="2"
                                                 class="w-full rounded-md border bg-transparent px-2 py-1 text-xs"
-                                                placeholder="Leave a comment for the owner"
+                                                placeholder="What should be changed? The owner sees this next to the entry and can edit and resubmit it."
                                             ></textarea>
                                             <div
                                                 class="mt-1 flex justify-end gap-1"
                                             >
                                                 <button
-                                                    class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
+                                                    class="rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
                                                     @click="
                                                         saveCuratorComment(e.id)
                                                     "
                                                 >
-                                                    Save
+                                                    Return to the owner
                                                 </button>
                                                 <button
                                                     class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"

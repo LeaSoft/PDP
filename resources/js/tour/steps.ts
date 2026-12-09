@@ -31,13 +31,15 @@ export const TOUR_STEPS: TourStep[] = [
             'When a colleague adds you as a mentor, their progress entries waiting for your approval appear on the dashboard.',
     },
     {
-        url: '/pdps',
+        // My PDPs, or Mentees for someone who only mentors (not the tab left open)
+        url: '/pdps?tab=first',
         target: 'pdp-lists',
         title: 'PDP List',
-        text: 'My PDPs are the plans you grow with. My Mentees’ PDPs are the plans you mentor.',
+        text: 'My PDPs are the plans you grow with, Mentees are the plans you mentor, and Drafts are plans only you can see until you publish them.',
     },
     {
-        url: '/pdps',
+        // My PDPs, or Mentees for someone who only mentors (not the tab left open)
+        url: '/pdps?tab=first',
         target: 'pdp-card',
         title: 'A PDP card',
         text: 'Click a PDP to open its page with skills, progress entries and the annex.',
@@ -45,7 +47,8 @@ export const TOUR_STEPS: TourStep[] = [
             'You have no PDPs yet. Each PDP appears here as a card; click it to open its page.',
     },
     {
-        url: '/pdps',
+        // My PDPs, or Mentees for someone who only mentors (not the tab left open)
+        url: '/pdps?tab=first',
         target: 'add-pdp',
         title: 'Create a PDP',
         text: 'Name the plan, set the priority and ETA, and pre-fill skills from templates.',

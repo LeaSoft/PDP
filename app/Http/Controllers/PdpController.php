@@ -8,6 +8,7 @@ use App\Models\PdpSkillCriterionProgress;
 use App\Models\PdpTemplate;
 use App\Models\User;
 use App\Services\NotificationService;
+use App\Services\PdpSkillService;
 use App\Services\PdpTemplateSyncService;
 use App\Support\CriterionLinks;
 use Illuminate\Http\Request;
@@ -41,6 +42,34 @@ class PdpController extends Controller
             ->withCount('skills')
             ->orderByDesc('created_at')
             ->get();
+
+        // Progress entries waiting for your approval: how many per PDP and the first
+        // one (oldest), so the list can mark the PDP and open that entry
+        // (closed PDPs are read-only, so nothing there can be approved)
+        $open = $pdps->reject(fn (Pdp $p) => $p->isFinalized())->pluck('id');
+        $pending = DB::table('pdp_skill_criterion_progress as e')
+            ->join('pdp_skills as s', 's.id', '=', 'e.pdp_skill_id')
+            ->whereIn('s.pdp_id', $open)
+            ->where('e.status', 'pending')
+            ->orderBy('e.created_at')
+            ->orderBy('e.id')
+            ->get(['s.pdp_id', 'e.pdp_skill_id', 'e.criterion_index', 's.criteria']);
+        $byPdp = [];
+        $criteriaCount = [];
+        foreach ($pending as $row) {
+            // Entries of a criterion that was removed from the skill are skipped
+            $criteriaCount[$row->pdp_skill_id] ??= count(app(PdpSkillService::class)->parseCriteriaItems((string) $row->criteria));
+            if ((int) $row->criterion_index >= $criteriaCount[$row->pdp_skill_id]) {
+                continue;
+            }
+            $id = (int) $row->pdp_id;
+            $byPdp[$id] ??= ['count' => 0, 'first' => ['skill_id' => (int) $row->pdp_skill_id, 'criterion_index' => (int) $row->criterion_index]];
+            $byPdp[$id]['count']++;
+        }
+        foreach ($pdps as $p) {
+            $p->setAttribute('pending_count', $byPdp[$p->id]['count'] ?? 0);
+            $p->setAttribute('first_pending', $byPdp[$p->id]['first'] ?? null);
+        }
 
         return response()->json($pdps);
     }

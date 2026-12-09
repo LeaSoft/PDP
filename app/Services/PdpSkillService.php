@@ -10,6 +10,7 @@ use App\Repositories\PdpSkillRepository;
 use App\Support\CriterionLinks;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 class PdpSkillService
 {
@@ -138,7 +139,36 @@ class PdpSkillService
         if ($entry->pdp_skill_id !== $skill->id || $entry->criterion_index !== $index) {
             abort(403, 'Entry does not belong to the specified criterion');
         }
-        return $this->progressRepo->approve($entry);
+
+        // An approved entry closes its criterion: the checkbox is ticked
+        return DB::transaction(function () use ($skill, $index, $entry) {
+            $approved = $this->progressRepo->approve($entry);
+            $this->tickCriterionOnApproval($skill->fresh() ?? $skill, $index);
+
+            return $approved;
+        });
+    }
+
+    /**
+     * Ticks a criterion after an approval. The skill status only moves forward:
+     * Planned → In Progress, and Done once every criterion is ticked. It is never
+     * lowered, and Blocked or Done chosen by hand stays as it is.
+     */
+    private function tickCriterionOnApproval(PdpSkill $skill, int $index): void
+    {
+        $items = $this->parseCriteriaItemsWithDone((string) ($skill->criteria ?? ''));
+        if (! isset($items[$index])) {
+            return;
+        }
+        if (empty($items[$index]['done'])) {
+            $items[$index]['done'] = true;
+            $skill->criteria = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        $allDone = ! in_array(false, array_map(fn ($it) => ! empty($it['done']), $items), true);
+        if ($skill->status !== 'Blocked' && $skill->status !== 'Done') {
+            $skill->status = $allDone ? 'Done' : 'In Progress';
+        }
+        $skill->save();
     }
 
     public function setProgressCuratorComment(PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry, ?string $comment): PdpSkillCriterionProgress
