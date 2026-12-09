@@ -9,6 +9,7 @@ use App\Models\PdpTemplate;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Services\PdpTemplateSyncService;
+use App\Support\CriterionLinks;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -169,7 +170,7 @@ class PdpController extends Controller
                     } elseif (is_array($it)) {
                         $text = isset($it['text']) ? trim((string) $it['text']) : '';
                         if ($text !== '') {
-                            $items[] = ['text' => $text, 'comment' => null, 'done' => false];
+                            $items[] = CriterionLinks::attach(['text' => $text, 'comment' => null, 'done' => false], $it['links'] ?? null);
                         }
                     }
                 }
@@ -189,7 +190,7 @@ class PdpController extends Controller
             return null;
         }
 
-        return json_encode($items, JSON_UNESCAPED_UNICODE);
+        return json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     public function assignCurator(Request $request, Pdp $pdp)
@@ -496,6 +497,7 @@ class PdpController extends Controller
                     'pdp_id' => $pdp->id,
                     'skill' => (string) ($skillData['skill'] ?? ''),
                     'description' => $skillData['description'] ?? null,
+                    'why' => $skillData['why'] ?? null,
                     'criteria' => $skillData['criteria'] ?? null,
                     'priority' => (string) ($skillData['priority'] ?? 'Medium'),
                     'eta' => $skillData['eta'] ?? null,
@@ -658,6 +660,7 @@ class PdpController extends Controller
             $outSkills[] = [
                 'skill' => $s->skill,
                 'description' => $s->description,
+                'why' => $s->why,
                 'criteria' => $s->criteria,
                 'priority' => $s->priority,
                 'eta' => null, // template: no timeline/progress
@@ -693,6 +696,7 @@ class PdpController extends Controller
             'skills' => ['nullable', 'array', 'max:100'],
             'skills.*.skill' => ['required', 'string', 'max:255'],
             'skills.*.description' => ['nullable', 'string', 'max:20000'],
+            'skills.*.why' => ['nullable', 'string', 'max:20000'],
             'skills.*.criteria' => ['nullable', 'string', 'max:20000'],
             'skills.*.priority' => ['required', 'in:Low,Medium,High'],
             'skills.*.eta' => ['nullable', 'string', 'max:255'],
@@ -717,6 +721,7 @@ class PdpController extends Controller
                 'pdp_id' => $new->id,
                 'skill' => $s['skill'],
                 'description' => $s['description'] ?? null,
+                'why' => $s['why'] ?? null,
                 'criteria' => $s['criteria'] ?? null,
                 'priority' => $s['priority'],
                 'eta' => $s['eta'] ?? null,
@@ -765,6 +770,7 @@ class PdpController extends Controller
                     'pdp_id' => $new->id,
                     'skill' => (string) $s->skill,
                     'description' => $s->description,
+                    'why' => $s->why,
                     'criteria' => $this->normalizeCriteriaForTransfer((string) ($s->criteria ?? '')),
                     'priority' => (string) $s->priority,
                     'eta' => null,
@@ -809,6 +815,7 @@ class PdpController extends Controller
                     'key' => (string) ($sk['key'] ?? ('idx-'.$idx)),
                     'skill' => (string) ($sk['skill'] ?? ''),
                     'description' => $sk['description'] ?? null,
+                    'why' => $sk['why'] ?? null,
                     'criteria' => $sk['criteria'] ?? null,
                 ], $skills, array_keys($skills)),
             ];
@@ -847,6 +854,7 @@ class PdpController extends Controller
                 'pdp_id' => $new->id,
                 'skill' => (string) $s['skill'],
                 'description' => $s['description'] ?? null,
+                'why' => $s['why'] ?? null,
                 'criteria' => $s['criteria'] ?? null,
                 'priority' => (string) ($s['priority'] ?? 'Medium'),
                 'eta' => $s['eta'] ?? null,
@@ -911,6 +919,7 @@ class PdpController extends Controller
                 'pdp_id' => $pdp->id,
                 'skill' => (string) $s['skill'],
                 'description' => $s['description'] ?? null,
+                'why' => $s['why'] ?? null,
                 'criteria' => $s['criteria'] ?? null,
                 'priority' => (string) ($s['priority'] ?? 'Medium'),
                 'eta' => $s['eta'] ?? null,
@@ -946,6 +955,7 @@ class PdpController extends Controller
             'skills' => ['nullable', 'array'],
             'skills.*.skill' => ['required', 'string', 'max:255'],
             'skills.*.description' => ['nullable', 'string'],
+            'skills.*.why' => ['nullable', 'string', 'max:1000'],
             'skills.*.criteria' => ['nullable', 'string'],
             'skills.*.priority' => ['nullable', 'in:Low,Medium,High'],
             'skills.*.eta' => ['nullable', 'string', 'max:255'],
@@ -964,7 +974,8 @@ class PdpController extends Controller
             $skills[] = [
                 'skill' => $s['skill'],
                 'description' => $s['description'] ?? null,
-                'criteria' => $s['criteria'] ?? null,
+                'why' => trim((string) ($s['why'] ?? '')) !== '' ? trim((string) $s['why']) : null,
+                'criteria' => CriterionLinks::templateCriteria($s['criteria'] ?? null),
                 'priority' => $s['priority'] ?? 'Medium',
                 'eta' => null,
                 'status' => 'Planned',
@@ -1052,6 +1063,7 @@ class PdpController extends Controller
             'skills' => ['nullable', 'array'],
             'skills.*.skill' => ['required', 'string', 'max:255'],
             'skills.*.description' => ['nullable', 'string'],
+            'skills.*.why' => ['nullable', 'string', 'max:1000'],
             'skills.*.criteria' => ['nullable', 'string'],
             'skills.*.priority' => ['nullable', 'in:Low,Medium,High'],
             'skills.*.eta' => ['nullable', 'string', 'max:255'],
@@ -1072,7 +1084,8 @@ class PdpController extends Controller
             $skills[] = [
                 'skill' => $s['skill'],
                 'description' => $s['description'] ?? null,
-                'criteria' => $s['criteria'] ?? null,
+                'why' => trim((string) ($s['why'] ?? '')) !== '' ? trim((string) $s['why']) : null,
+                'criteria' => CriterionLinks::templateCriteria($s['criteria'] ?? null),
                 'priority' => $s['priority'] ?? 'Medium',
                 'eta' => null,
                 'status' => 'Planned',

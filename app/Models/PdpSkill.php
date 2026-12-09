@@ -14,6 +14,7 @@ class PdpSkill extends Model
         'pdp_id',
         'skill',
         'description',
+        'why',
         'criteria',
         'priority',
         'eta',

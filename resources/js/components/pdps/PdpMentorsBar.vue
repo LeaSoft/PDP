@@ -36,7 +36,11 @@ const options = computed(() =>
 // "Create a PDP for them": when the search narrowed Share down to one person, they are
 // pre-filled in "PDP for" on the Create page
 const createForHref = computed(() => {
-    const only = options.value.length === 1 ? options.value[0] : null;
+    // While a search is still running the list is for an older query
+    const only =
+        props.optionsReady !== false && options.value.length === 1
+            ? options.value[0]
+            : null;
     return only?.email
         ? '/pdps/new?for=' + encodeURIComponent(only.email)
         : '/pdps/new';

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import DiscardChangesDialog from '@/components/common/DiscardChangesDialog.vue';
 import SavingLabel from '@/components/common/SavingLabel.vue';
-import {
-    Dialog,
-    DialogContent,
-    DialogTitle,
-} from '@/components/ui/dialog';
+import TemplateCriteriaEditor from '@/components/pdps/TemplateCriteriaEditor.vue';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useDiscardGuard } from '@/composables/useDiscardGuard';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import { fetchJson } from '@/lib/csrf';
+import {
+    criteriaFromEditor,
+    WHY_MAX,
+    type EditorCriterion,
+} from '@/utils/templateSkill';
 import { GripVertical } from 'lucide-vue-next';
 import { nextTick, ref, watch } from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
@@ -22,7 +24,8 @@ const emit = defineEmits<{
 interface NewSkill {
     skill: string;
     description?: string;
-    criteriaText?: string;
+    why: string;
+    criteria: EditorCriterion[];
 }
 
 const skillsContainer = ref<HTMLDivElement | null>(null);
@@ -60,7 +63,8 @@ async function addSkillRow() {
     newTemplate.value.skills.push({
         skill: '',
         description: '',
-        criteriaText: '',
+        why: '',
+        criteria: [{ text: '', links: [] }],
     });
     await nextTick();
     skillsContainer.value?.lastElementChild?.scrollIntoView({
@@ -79,24 +83,26 @@ async function createTemplate() {
         notifyError('Please enter template title');
         return;
     }
+    let problem = '';
     const skillsPayload = newTemplate.value.skills.map((s, idx) => {
-        const criteriaItems = (s.criteriaText || '')
-            .split(/\n+/)
-            .map((t) => t.trim())
-            .filter(Boolean)
-            .map((t) => ({ text: t }));
+        const name = s.skill.trim() || `Skill ${idx + 1}`;
+        const { json, error } = criteriaFromEditor(s.criteria, name);
+        if (error && !problem) problem = error;
         return {
-            skill: s.skill || `Skill ${idx + 1}`,
+            skill: name,
             description: s.description || null,
-            criteria: criteriaItems.length
-                ? JSON.stringify(criteriaItems)
-                : null,
+            why: s.why.trim() || null,
+            criteria: json,
             priority: 'Medium',
             eta: null,
             status: 'Planned',
             order_column: idx,
         };
     });
+    if (problem) {
+        notifyError(problem);
+        return;
+    }
     saving.value = true;
     try {
         await fetchJson('/pdps/templates.json', {
@@ -126,9 +132,7 @@ async function createTemplate() {
 
 <template>
     <Dialog :open="open" @update:open="guard.onOpenChange">
-        <DialogContent
-            class="flex max-h-[85vh] max-w-3xl flex-col gap-0 p-0"
-        >
+        <DialogContent class="flex max-h-[85vh] max-w-3xl flex-col gap-0 p-0">
             <div
                 class="flex items-center rounded-t-lg border-b bg-background px-6 py-4 pr-14"
             >
@@ -138,118 +142,126 @@ async function createTemplate() {
             </div>
 
             <div class="flex-1 overflow-y-auto">
-            <div class="space-y-4 px-6 py-4">
-                <div>
-                    <label class="mb-1 block text-xs font-medium"
-                        >Template title</label
-                    >
-                    <input
-                        v-model="newTemplate.title"
-                        type="text"
-                        class="w-full rounded-md border px-3 py-2 text-sm"
-                        placeholder="e.g. Frontend Intern PDP"
-                    />
-                </div>
-                <div>
-                    <label class="mb-1 block text-xs font-medium"
-                        >Description</label
-                    >
-                    <textarea
-                        v-model="newTemplate.description"
-                        rows="2"
-                        class="w-full rounded-md border px-3 py-2 text-sm"
-                        placeholder="Optional short description"
-                    ></textarea>
-                </div>
-
-                <div>
-                    <label class="mb-2 block text-xs font-semibold"
-                        >Skill items</label
-                    >
-                    <div
-                        v-if="newTemplate.skills.length === 0"
-                        class="text-xs text-muted-foreground"
-                    >
-                        No skills yet. Add the first one.
-                    </div>
-                    <div ref="skillsContainer">
-                        <VueDraggable
-                            v-model="newTemplate.skills"
-                            handle=".drag-handle"
-                            :animation="150"
+                <div class="space-y-4 px-6 py-4">
+                    <div>
+                        <label class="mb-1 block text-xs font-medium"
+                            >Template title</label
                         >
-                            <div
-                                v-for="(s, i) in newTemplate.skills"
-                                :key="i"
-                                class="mb-3 rounded-md border p-3"
+                        <input
+                            v-model="newTemplate.title"
+                            type="text"
+                            class="w-full rounded-md border px-3 py-2 text-sm"
+                            placeholder="e.g. Frontend Intern PDP"
+                        />
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-xs font-medium"
+                            >Description</label
+                        >
+                        <textarea
+                            v-model="newTemplate.description"
+                            rows="2"
+                            class="w-full rounded-md border px-3 py-2 text-sm"
+                            placeholder="Optional short description"
+                        ></textarea>
+                    </div>
+
+                    <div>
+                        <label class="mb-2 block text-xs font-semibold"
+                            >Skill items</label
+                        >
+                        <div
+                            v-if="newTemplate.skills.length === 0"
+                            class="text-xs text-muted-foreground"
+                        >
+                            No skills yet. Add the first one.
+                        </div>
+                        <div ref="skillsContainer">
+                            <VueDraggable
+                                v-model="newTemplate.skills"
+                                handle=".drag-handle"
+                                :animation="150"
                             >
-                                <div class="mb-2 flex items-start gap-2">
-                                    <GripVertical
-                                        class="drag-handle mt-1 size-4 shrink-0 cursor-grab select-none text-muted-foreground active:cursor-grabbing"
-                                    />
-                                    <div
-                                        class="grid min-w-0 flex-1 grid-cols-1 gap-2 md:grid-cols-2"
-                                    >
-                                        <div>
-                                            <label
-                                                class="mb-1 block text-xs font-medium"
-                                                >Skill</label
-                                            >
-                                            <input
-                                                v-model="s.skill"
-                                                type="text"
-                                                class="w-full rounded-md border px-3 py-2 text-sm"
-                                                placeholder="e.g. Vue Basics"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label
-                                                class="mb-1 block text-xs font-medium"
-                                                >Description</label
-                                            >
-                                            <input
-                                                v-model="s.description"
-                                                type="text"
-                                                class="w-full rounded-md border px-3 py-2 text-sm"
-                                                placeholder="Optional"
-                                            />
+                                <div
+                                    v-for="(s, i) in newTemplate.skills"
+                                    :key="i"
+                                    class="mb-3 rounded-md border p-3"
+                                >
+                                    <div class="mb-2 flex items-start gap-2">
+                                        <GripVertical
+                                            class="drag-handle mt-1 size-4 shrink-0 cursor-grab text-muted-foreground select-none active:cursor-grabbing"
+                                        />
+                                        <div
+                                            class="grid min-w-0 flex-1 grid-cols-1 gap-2 md:grid-cols-2"
+                                        >
+                                            <div>
+                                                <label
+                                                    class="mb-1 block text-xs font-medium"
+                                                    >Skill</label
+                                                >
+                                                <input
+                                                    v-model="s.skill"
+                                                    type="text"
+                                                    class="w-full rounded-md border px-3 py-2 text-sm"
+                                                    placeholder="e.g. Vue Basics"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label
+                                                    class="mb-1 block text-xs font-medium"
+                                                    >Description</label
+                                                >
+                                                <input
+                                                    v-model="s.description"
+                                                    type="text"
+                                                    class="w-full rounded-md border px-3 py-2 text-sm"
+                                                    placeholder="Optional"
+                                                />
+                                            </div>
                                         </div>
                                     </div>
+                                    <div class="pl-6">
+                                        <label
+                                            class="mb-1 block text-xs font-medium"
+                                            >Why it matters</label
+                                        >
+                                        <textarea
+                                            v-model="s.why"
+                                            rows="2"
+                                            :maxlength="WHY_MAX"
+                                            class="w-full rounded-md border px-3 py-2 text-sm"
+                                            placeholder="Why to master it: what it gives the person, the team or the client"
+                                        ></textarea>
+                                    </div>
+                                    <div class="mt-2 pl-6">
+                                        <div class="mb-1 text-xs font-medium">
+                                            Win Criteria
+                                        </div>
+                                        <TemplateCriteriaEditor
+                                            v-model="s.criteria"
+                                        />
+                                    </div>
+                                    <div class="mt-2 flex justify-end pl-6">
+                                        <button
+                                            class="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                                            @click="removeSkillRow(i)"
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
                                 </div>
-                                <div class="pl-6">
-                                    <label
-                                        class="mb-1 block text-xs font-medium"
-                                        >Win Criteria (one per line)</label
-                                    >
-                                    <textarea
-                                        v-model="s.criteriaText"
-                                        rows="3"
-                                        class="w-full rounded-md border px-3 py-2 text-sm"
-                                        placeholder="Explain tasks or acceptance criteria, each on a new line"
-                                    ></textarea>
-                                </div>
-                                <div class="mt-2 flex justify-end pl-6">
-                                    <button
-                                        class="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                                        @click="removeSkillRow(i)"
-                                    >
-                                        Remove
-                                    </button>
-                                </div>
+                            </VueDraggable>
+                            <div class="mt-2 flex justify-center">
+                                <button
+                                    class="rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
+                                    @click="addSkillRow"
+                                >
+                                    + Add skill
+                                </button>
                             </div>
-                        </VueDraggable>
-                        <div class="mt-2 flex justify-center">
-                            <button
-                                class="rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
-                                @click="addSkillRow"
-                            >
-                                + Add skill
-                            </button>
                         </div>
                     </div>
                 </div>
-            </div>
-
             </div>
 
             <div
