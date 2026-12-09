@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
 import { parseCriteriaItems } from '@/utils/criteria';
 import { Check } from 'lucide-vue-next';
 import { computed } from 'vue';
@@ -46,36 +47,41 @@ const items = computed(() => parseCriteriaItems(props.skill.criteria));
             >
                 <Check v-if="c.done" class="size-3.5" :stroke-width="3" />
             </button>
-            <button
-                type="button"
-                class="min-w-0 cursor-pointer text-left text-sm leading-[1.4] break-words decoration-border underline-offset-2 hover:underline"
-                title="Open progress entries"
-                @click="emit('open', i)"
-            >
-                {{ c.text }}
-                <!-- unseen mentor action on this criterion -->
-                <span
-                    v-if="
-                        unseenByCriterion &&
-                        unseenByCriterion[`${skill.pdp_id}:${skill.id}:${i}`]
-                    "
-                    class="relative ml-1 inline-flex size-2 align-middle"
-                    title="New mentor activity"
+            <div class="min-w-0">
+                <button
+                    type="button"
+                    class="min-w-0 cursor-pointer text-left text-sm leading-[1.4] break-words decoration-border underline-offset-2 hover:underline"
+                    title="Open progress entries"
+                    @click="emit('open', i)"
                 >
+                    {{ c.text }}
+                    <!-- unseen mentor action on this criterion -->
                     <span
-                        class="absolute inline-flex size-2 animate-ping rounded-full bg-amber-400 opacity-75"
-                    ></span>
+                        v-if="
+                            unseenByCriterion &&
+                            unseenByCriterion[
+                                `${skill.pdp_id}:${skill.id}:${i}`
+                            ]
+                        "
+                        class="relative ml-1 inline-flex size-2 align-middle"
+                        title="New mentor activity"
+                    >
+                        <span
+                            class="absolute inline-flex size-2 animate-ping rounded-full bg-amber-400 opacity-75"
+                        ></span>
+                        <span
+                            class="relative inline-flex size-2 rounded-full bg-amber-500"
+                        ></span>
+                    </span>
                     <span
-                        class="relative inline-flex size-2 rounded-full bg-amber-500"
-                    ></span>
-                </span>
-                <span
-                    v-if="c.comment"
-                    class="ml-1 text-xs text-muted-foreground"
-                    title="Has a comment"
-                    >· comment</span
-                >
-            </button>
+                        v-if="c.comment"
+                        class="ml-1 text-xs text-muted-foreground"
+                        title="Has a comment"
+                        >· comment</span
+                    >
+                </button>
+                <CriterionLinkChips :links="c.links" />
+            </div>
         </div>
     </div>
     <span v-else class="text-sm text-muted-foreground">No criteria</span>

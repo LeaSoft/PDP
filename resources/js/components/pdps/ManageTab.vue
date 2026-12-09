@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CriteriaChecklist from '@/components/pdps/CriteriaChecklist.vue';
+import WhyItMatters from '@/components/pdps/WhyItMatters.vue';
 import { parseCriteriaItems } from '@/utils/criteria';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { statusBadgeClass } from '@/utils/status';
@@ -23,6 +24,7 @@ export type PdpSkill = {
     pdp_id: number;
     skill: string;
     description?: string;
+    why?: string | null;
     criteria?: string;
     priority: 'Low' | 'Medium' | 'High';
     eta?: string;
@@ -292,7 +294,9 @@ function etaClass(s: PdpSkill) {
                                 <td
                                     class="px-3 py-[13px] break-words whitespace-pre-line text-muted-foreground"
                                 >
-                                    {{ s.description }}
+                                    <WhyItMatters :text="s.why">
+                                        {{ s.description }}
+                                    </WhyItMatters>
                                 </td>
                                 <td
                                     class="px-3 py-[13px]"
@@ -441,13 +445,15 @@ function etaClass(s: PdpSkill) {
                         </button>
                     </div>
 
-                    <div v-if="s.description" class="px-3 py-1.5">
-                        <div :class="fieldLabel">Description</div>
-                        <p
-                            class="text-sm break-words whitespace-pre-line text-muted-foreground"
-                        >
-                            {{ s.description }}
-                        </p>
+                    <div v-if="s.description || s.why" class="px-3 py-1.5">
+                        <WhyItMatters :text="s.why">
+                            <div :class="fieldLabel">Description</div>
+                            <p
+                                class="text-sm break-words whitespace-pre-line text-muted-foreground"
+                            >
+                                {{ s.description || '—' }}
+                            </p>
+                        </WhyItMatters>
                     </div>
                     <div
                         class="px-3 py-1.5"

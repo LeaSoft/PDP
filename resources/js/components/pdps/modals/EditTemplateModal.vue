@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import DiscardChangesDialog from '@/components/common/DiscardChangesDialog.vue';
 import SavingLabel from '@/components/common/SavingLabel.vue';
+import TemplateCriteriaEditor from '@/components/pdps/TemplateCriteriaEditor.vue';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useDiscardGuard } from '@/composables/useDiscardGuard';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import { fetchJson } from '@/lib/csrf';
+import {
+    criteriaFromEditor,
+    criteriaToEditor,
+    WHY_MAX,
+    type EditorCriterion,
+} from '@/utils/templateSkill';
 import { GripVertical } from 'lucide-vue-next';
 import { nextTick, ref, watch } from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
@@ -22,7 +29,8 @@ interface EditSkill {
     key?: string;
     skill: string;
     description?: string;
-    criteriaText?: string;
+    why: string;
+    criteria: EditorCriterion[];
     order_column?: number;
 }
 
@@ -108,21 +116,12 @@ async function loadTemplate(key: string) {
             title: String(p.title || data.title || ''),
             description: p.description || data.description || '',
             skills: skills.map((s, idx) => {
-                let criteriaText = '';
-                try {
-                    const items = s.criteria ? JSON.parse(s.criteria) : [];
-                    if (Array.isArray(items)) {
-                        criteriaText = items
-                            .map((it: any) => it?.text ?? '')
-                            .filter(Boolean)
-                            .join('\n');
-                    }
-                } catch {}
                 return {
                     key: s.key,
                     skill: s.skill || `Skill ${idx + 1}`,
                     description: s.description || '',
-                    criteriaText,
+                    why: s.why || '',
+                    criteria: criteriaToEditor(s.criteria),
                     order_column:
                         typeof s.order_column === 'number'
                             ? s.order_column
@@ -165,7 +164,8 @@ async function addEditSkillRow() {
     editTemplate.value.skills.push({
         skill: '',
         description: '',
-        criteriaText: '',
+        why: '',
+        criteria: [{ text: '', links: [] }],
         order_column: editTemplate.value.skills.length,
     });
     await nextTick();
@@ -196,19 +196,17 @@ async function saveEdit() {
         notifyError('Please enter template title');
         return;
     }
+    let problem = '';
     const skillsPayload = editTemplate.value.skills.map((s, idx) => {
-        const criteriaItems = (s.criteriaText || '')
-            .split(/\n+/)
-            .map((t) => t.trim())
-            .filter(Boolean)
-            .map((t) => ({ text: t }));
+        const name = s.skill.trim() || `Skill ${idx + 1}`;
+        const { json, error } = criteriaFromEditor(s.criteria, name);
+        if (error && !problem) problem = error;
         return {
             key: s.key,
-            skill: s.skill || `Skill ${idx + 1}`,
+            skill: name,
             description: s.description || null,
-            criteria: criteriaItems.length
-                ? JSON.stringify(criteriaItems)
-                : null,
+            why: s.why.trim() || null,
+            criteria: json,
             priority: 'Medium',
             eta: null,
             status: 'Planned',
@@ -216,6 +214,10 @@ async function saveEdit() {
                 typeof s.order_column === 'number' ? s.order_column : idx,
         };
     });
+    if (problem) {
+        notifyError(problem);
+        return;
+    }
     saving.value = true;
     try {
         await fetchJson(
@@ -361,15 +363,25 @@ async function saveEdit() {
                                         <div class="pl-6">
                                             <label
                                                 class="mb-1 block text-xs font-medium"
-                                                >Win Criteria (one per
-                                                line)</label
+                                                >Why it matters</label
                                             >
                                             <textarea
-                                                v-model="s.criteriaText"
-                                                rows="3"
+                                                v-model="s.why"
+                                                rows="2"
+                                                :maxlength="WHY_MAX"
                                                 class="w-full rounded-md border px-3 py-2 text-sm"
-                                                placeholder="Explain tasks or acceptance criteria, each on a new line"
+                                                placeholder="Why to master it: what it gives the person, the team or the client"
                                             ></textarea>
+                                        </div>
+                                        <div class="mt-2 pl-6">
+                                            <div
+                                                class="mb-1 text-xs font-medium"
+                                            >
+                                                Win Criteria
+                                            </div>
+                                            <TemplateCriteriaEditor
+                                                v-model="s.criteria"
+                                            />
                                         </div>
                                         <div class="mt-2 flex justify-end pl-6">
                                             <button
