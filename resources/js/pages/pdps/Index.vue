@@ -769,7 +769,11 @@ async function loadSkills(pdpId: number) {
 
 // 'loading' / 'failed': the read-only mentors row doesn't say "none" then
 const curatorsState = ref<'loading' | 'ready' | 'failed'>('loading');
+// Only the latest request may write the list: an older answer that comes late
+// (another PDP, or sent before a mentor was assigned/removed) is dropped
+let curatorsSeq = 0;
 async function loadCurators(pdpId: number) {
+    const seq = ++curatorsSeq;
     curatorsState.value = 'loading';
     let list: Curator[] = [];
     let state: 'ready' | 'failed' = 'ready';
@@ -778,8 +782,7 @@ async function loadCurators(pdpId: number) {
     } catch {
         state = 'failed';
     }
-    // A late answer for a PDP that is no longer open must not overwrite the current one
-    if (selectedPdpId.value !== pdpId) return;
+    if (seq !== curatorsSeq || selectedPdpId.value !== pdpId) return;
     curators.value = list;
     curatorsState.value = state;
 }
@@ -1052,14 +1055,6 @@ async function publishDraft(p: Pdp) {
             .filter((u, i, a) => u && a.findIndex((x) => x?.id === u.id) === i)
             .map((u) => (u!.id === me.value?.id ? 'you' : u!.name || u!.email));
         notifySuccess(`Published · visible to ${who.join(', ')}`);
-        await Promise.all([loadPdps(), loadSharedPdps()]);
-        if (selectedPdpId.value === p.id) {
-            // Yours, or one you mentor: you see the mentors. Made for someone else
-            // without you as a mentor: the API refuses (403), so don't ask
-            if (selectedPdpIsOwner.value || selectedPdpIsCurator.value)
-                await loadCurators(p.id);
-            else curators.value = [];
-        }
     } catch (e) {
         let msg = '';
         try {
@@ -1075,6 +1070,27 @@ async function publishDraft(p: Pdp) {
             msg
                 ? `Can’t publish yet: ${msg}. Open “Edit draft” to fix it.`
                 : 'Couldn’t publish the draft. Try again.',
+        );
+        publishingDraftId.value = null;
+        return;
+    }
+    // Published. A failed reload keeps the lists as they were (strict: not
+    // emptied), so the open PDP is not shown as "not found"
+    try {
+        await Promise.all([loadPdps(), loadSharedPdps(true)]);
+        if (selectedPdpId.value === p.id) {
+            // Yours, or one you mentor: you see the mentors. Made for someone else
+            // without you as a mentor: the API refuses (403), so don't ask
+            if (selectedPdpIsOwner.value || selectedPdpIsCurator.value)
+                await loadCurators(p.id);
+            else {
+                curators.value = [];
+                curatorsState.value = 'ready';
+            }
+        }
+    } catch {
+        notifyError(
+            'Published, but couldn’t refresh the PDP list. Reload the page.',
         );
     } finally {
         publishingDraftId.value = null;
@@ -1395,6 +1411,13 @@ function searchPickerUsers(v: string) {
 }
 watch(curatorEmail, (v) => searchPickerUsers(v));
 
+// A list request still in flight was sent before this change: ask again, so the
+// newer answer wins and the change is not undone on screen
+function refetchCuratorsIfLoading() {
+    if (curatorsState.value === 'loading' && selectedPdpId.value)
+        loadCurators(selectedPdpId.value);
+}
+
 async function assignCurator(u: Curator) {
     if (!selectedPdpId.value) return;
     try {
@@ -1406,6 +1429,7 @@ async function assignCurator(u: Curator) {
             const exists = curators.value.some((c) => c.id === res.curator.id);
             if (!exists) curators.value.push(res.curator as Curator);
         }
+        refetchCuratorsIfLoading();
         notifySuccess('Mentor assigned');
         curatorEmail.value = '';
     } catch (e: any) {
@@ -1426,6 +1450,7 @@ async function removeCurator(c: Curator) {
             method: 'DELETE',
         });
         curators.value = curators.value.filter((x) => x.id !== c.id);
+        refetchCuratorsIfLoading();
     } catch (e: any) {
         notifyError('Failed to remove mentor: ' + (e?.message || 'Error'));
     }

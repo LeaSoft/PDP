@@ -85,7 +85,7 @@ const items = computed(() => parseCriteriaItems(props.skill.criteria));
                     </span>
                     <span
                         v-if="skill.entries?.[i]"
-                        class="text-xs whitespace-nowrap text-muted-foreground"
+                        class="ml-1 text-xs whitespace-nowrap text-muted-foreground"
                         >·
                         {{
                             skill.entries[i] === 1
