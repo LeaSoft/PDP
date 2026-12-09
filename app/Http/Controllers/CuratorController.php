@@ -87,6 +87,7 @@ class CuratorController extends Controller
     public function pendingApprovalsCount(Request $request)
     {
         $curatorId = $request->user()->id;
+        $counts = [];
 
         $total = DB::table('pdp_skill_criterion_progress')
             ->join('pdp_skills', 'pdp_skills.id', '=', 'pdp_skill_criterion_progress.pdp_skill_id')
@@ -96,6 +97,14 @@ class CuratorController extends Controller
                   ->where('pdp_curators.user_id', '=', $curatorId);
             })
             ->where('pdp_skill_criterion_progress.status', '=', 'pending')
+            // Same rules as the PDP list marks: not on closed PDPs, not for removed criteria
+            ->where('pdps.status', '!=', 'Done')
+            ->get(['pdp_skill_criterion_progress.criterion_index', 'pdp_skills.id as skill_id', 'pdp_skills.criteria'])
+            ->filter(function ($row) use (&$counts) {
+                $counts[$row->skill_id] ??= count($this->service->parseCriteriaItems((string) $row->criteria));
+
+                return (int) $row->criterion_index < $counts[$row->skill_id];
+            })
             ->count();
 
         return response()->json(['total' => (int)$total]);

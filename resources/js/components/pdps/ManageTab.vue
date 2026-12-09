@@ -26,6 +26,7 @@ export type PdpSkill = {
     description?: string;
     why?: string | null;
     criteria?: string;
+    pending?: Record<string, number>;
     priority: 'Low' | 'Medium' | 'High';
     eta?: string;
     status: 'Planned' | 'In Progress' | 'Done' | 'Blocked';
@@ -43,6 +44,8 @@ const props = defineProps<{
     unseenTotals?: { approved: number; rejected: number; commented: number };
     /** Closed PDP: nothing can be changed. */
     readOnly?: boolean;
+    /** You are a mentor of this PDP (entries waiting for approval are yours). */
+    approver?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -310,6 +313,7 @@ function etaClass(s: PdpSkill) {
                                         :skill="s"
                                         :can-edit="canEdit"
                                         :unseen-by-criterion="unseenByCriterion"
+                                        :approver="approver"
                                         @toggle="
                                             (i, done) =>
                                                 emit(
@@ -467,6 +471,7 @@ function etaClass(s: PdpSkill) {
                             :skill="s"
                             :can-edit="canEdit"
                             :unseen-by-criterion="unseenByCriterion"
+                            :approver="approver"
                             @toggle="
                                 (i, done) =>
                                     emit('toggleCriterionDone', s, i, done)

@@ -7,6 +7,7 @@ use App\Models\PdpSkill;
 use App\Models\PdpSkillCriterionProgress;
 use App\Services\PdpSkillService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Response;
 use App\Services\NotificationService;
 
@@ -23,7 +24,29 @@ class PdpSkillController extends Controller
     public function index(Request $request, Pdp $pdp)
     {
         $this->authorizePdp($request, $pdp);
-        return response()->json($this->service->getSkills($pdp));
+        $skills = $this->service->getSkills($pdp);
+
+        // Entries waiting for a mentor's approval, per criterion: { "<index>": count }
+        $pending = DB::table('pdp_skill_criterion_progress')
+            ->whereIn('pdp_skill_id', $skills->pluck('id'))
+            ->where('status', 'pending')
+            ->groupBy('pdp_skill_id', 'criterion_index')
+            ->selectRaw('pdp_skill_id, criterion_index, COUNT(*) as n')
+            ->get();
+        $bySkill = [];
+        $criteriaCount = $skills->mapWithKeys(fn ($s) => [$s->id => count($this->service->parseCriteriaItems((string) ($s->criteria ?? '')))]);
+        foreach ($pending as $row) {
+            // Entries of a criterion that was removed are not shown
+            if ((int) $row->criterion_index >= ($criteriaCount[(int) $row->pdp_skill_id] ?? 0)) {
+                continue;
+            }
+            $bySkill[(int) $row->pdp_skill_id][(string) $row->criterion_index] = (int) $row->n;
+        }
+        foreach ($skills as $skill) {
+            $skill->setAttribute('pending', (object) ($bySkill[$skill->id] ?? []));
+        }
+
+        return response()->json($skills);
     }
 
     public function store(Request $request, Pdp $pdp)
@@ -133,6 +156,9 @@ class PdpSkillController extends Controller
         abort_if($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
         abort_unless($pdp->curators()->where('user_id', $request->user()->id)->exists(), Response::HTTP_FORBIDDEN);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
+        // A closed PDP is read-only; only an entry waiting for approval can be approved
+        abort_if($pdp->isFinalized(), Response::HTTP_FORBIDDEN, 'The PDP is closed');
+        abort_unless($entry->status === 'pending', Response::HTTP_UNPROCESSABLE_ENTITY, 'The entry is not waiting for approval');
 
         $entry = $this->service->approveProgress($skill, $index, $entry);
         // Notify PDP owner about approval
