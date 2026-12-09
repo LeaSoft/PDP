@@ -5,12 +5,13 @@ namespace App\Services;
 use App\Models\Pdp;
 use App\Models\PdpSkill;
 use App\Models\PdpTemplate;
+use App\Support\CriterionLinks;
 
 class PdpTemplateSyncService
 {
     /**
      * Parse criteria JSON into a normalized array of items:
-     * [ ['text'=>string, 'done'=>bool, 'comment'=>?string], ... ]
+     * [ ['text'=>string, 'done'=>bool, 'comment'=>?string, 'links'=>array], ... ]
      */
     private function parseCriteria(?string $json): array
     {
@@ -26,6 +27,7 @@ class PdpTemplateSyncService
                 'text' => $text,
                 'done' => (bool)($it['done'] ?? false),
                 'comment' => isset($it['comment']) && $it['comment'] !== '' ? (string)$it['comment'] : null,
+                'links' => CriterionLinks::clean($it['links'] ?? null),
             ];
         }
         return $out;
@@ -55,14 +57,16 @@ class PdpTemplateSyncService
         foreach ($template as $it) {
             $key = mb_strtolower(trim($it['text']));
             $state = $progressByText[$key] ?? ['done' => false, 'comment' => null];
-            $merged[] = [
+            // Links follow the template; progress stays with the PDP
+            $merged[] = CriterionLinks::attach([
                 'text' => $it['text'],
                 'done' => (bool)$state['done'],
                 'comment' => $state['comment'] ?? null,
-            ];
+            ], $it['links']);
         }
 
-        return json_encode($merged, JSON_UNESCAPED_UNICODE);
+        // Same encoding as template criteria (CriterionLinks::templateCriteria): link URLs unescaped
+        return json_encode($merged, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /**
@@ -127,6 +131,9 @@ class PdpTemplateSyncService
                 $newDescription = $s['description'] ?? null;
                 if ($sk->description !== $newDescription) { $updates['description'] = $newDescription; }
 
+                $newWhy = $s['why'] ?? null;
+                if ($sk->why !== $newWhy) { $updates['why'] = $newWhy; }
+
                 // Merge criteria preserving existing progress (done/comment) by text
                 $mergedCriteria = $this->mergeCriteriaPreserveProgress($sk->criteria, $s['criteria'] ?? null);
                 if ((string)$sk->criteria !== $mergedCriteria) { $updates['criteria'] = $mergedCriteria; }
@@ -153,6 +160,7 @@ class PdpTemplateSyncService
                         'pdp_id' => $pdp->id,
                         'skill' => (string)$s['skill'],
                         'description' => $s['description'] ?? null,
+                        'why' => $s['why'] ?? null,
                         'criteria' => $s['criteria'] ?? null,
                         'priority' => (string)($s['priority'] ?? 'Medium'),
                         'eta' => $s['eta'] ?? null,

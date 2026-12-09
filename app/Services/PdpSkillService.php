@@ -7,6 +7,7 @@ use App\Models\PdpSkill;
 use App\Models\PdpSkillCriterionProgress;
 use App\Repositories\PdpSkillCriterionProgressRepository;
 use App\Repositories\PdpSkillRepository;
+use App\Support\CriterionLinks;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -69,7 +70,7 @@ class PdpSkillService
         $items = $this->parseCriteriaItemsWithDone((string)($skill->criteria ?? ''));
         $this->assertIndex($index, $items);
         $items[$index]['comment'] = ($comment !== null && $comment !== '') ? $comment : null;
-        $skill->criteria = json_encode($items, JSON_UNESCAPED_UNICODE);
+        $skill->criteria = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         // Editing a criterion comment is considered progress, not a structural change,
         // therefore do NOT mark as manual override.
         $skill->save();
@@ -91,7 +92,7 @@ class PdpSkillService
             $skill->status = $allDone ? 'Done' : 'In Progress';
         }
 
-        $skill->criteria = json_encode($items, JSON_UNESCAPED_UNICODE);
+        $skill->criteria = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         // Toggling done is progress, not a structural change → do NOT set manual override.
         $skill->save();
         return $skill->refresh();
@@ -378,7 +379,7 @@ class PdpSkillService
                             $done = isset($it['done']) ? (bool)$it['done'] : null;
                             $row = ['text' => $text, 'comment' => $comment];
                             if ($done !== null) { $row['done'] = $done; }
-                            $items[] = $row;
+                            $items[] = CriterionLinks::attach($row, $it['links'] ?? null);
                         }
                     }
                 }
@@ -409,7 +410,8 @@ class PdpSkillService
                         if ($text !== '') {
                             $comment = isset($it['comment']) && trim((string)$it['comment']) !== '' ? (string)$it['comment'] : null;
                             $done = isset($it['done']) ? (bool)$it['done'] : false;
-                            $items[] = ['text' => $text, 'comment' => $comment, 'done' => $done];
+                            // Links stay with the criterion when its progress changes
+                            $items[] = CriterionLinks::attach(['text' => $text, 'comment' => $comment, 'done' => $done], $it['links'] ?? null);
                         }
                     }
                 }

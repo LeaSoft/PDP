@@ -6,10 +6,12 @@ import MentorsPicker, {
     type PickedUser,
 } from '@/components/common/MentorsPicker.vue';
 import SavingLabel from '@/components/common/SavingLabel.vue';
+import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
+import WhyItMatters from '@/components/pdps/WhyItMatters.vue';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
-import { parseCriteriaItems } from '@/utils/criteria';
+import { parseCriteriaItems, type ParsedCriterion } from '@/utils/criteria';
 import { initials } from '@/utils/initials';
 import { statusBadgeClass } from '@/utils/status';
 import { Head, router, usePage } from '@inertiajs/vue3';
@@ -28,7 +30,10 @@ type TemplateSkill = {
     key: string;
     skill: string;
     description?: string | null;
+    why?: string | null;
     criteria?: string | null;
+    /** Parsed win criteria (with links), set when the templates load */
+    items?: ParsedCriterion[];
 };
 type Template = {
     key: string;
@@ -370,7 +375,15 @@ async function loadTemplates() {
     templatesState.value = 'loading';
     try {
         const list = await fetchJson('/pdps/templates.json');
-        templates.value = Array.isArray(list) ? list : [];
+        templates.value = (Array.isArray(list) ? list : []).map(
+            (t: Template) => ({
+                ...t,
+                skills: (t.skills ?? []).map((k) => ({
+                    ...k,
+                    items: parseCriteriaItems(k.criteria ?? ''),
+                })),
+            }),
+        );
         templatesState.value = 'ready';
     } catch {
         templatesState.value = 'error';
@@ -814,93 +827,97 @@ const inputCls =
                                     :key="k.key"
                                     class="border-l-2 py-1 pl-3"
                                 >
-                                    <label
-                                        class="flex items-start gap-2.5 text-sm"
-                                        :class="
-                                            pickedTemplates.includes(t.key)
-                                                ? 'cursor-pointer'
-                                                : 'opacity-75'
-                                        "
+                                    <WhyItMatters
+                                        :text="k.why"
+                                        toggle-class="ml-6.5"
                                     >
-                                        <input
-                                            type="checkbox"
-                                            class="mt-0.5 size-4"
-                                            :checked="
-                                                pickedTemplates.includes(
-                                                    t.key,
-                                                ) &&
-                                                !untickedSkills.includes(
-                                                    skillId(t, k),
-                                                )
+                                        <label
+                                            class="flex items-start gap-2.5 text-sm"
+                                            :class="
+                                                pickedTemplates.includes(t.key)
+                                                    ? 'cursor-pointer'
+                                                    : 'opacity-75'
                                             "
-                                            :disabled="
-                                                !pickedTemplates.includes(
-                                                    t.key,
-                                                ) || !!submitting
-                                            "
-                                            @change="
-                                                toggleSkill(
-                                                    t,
-                                                    k,
-                                                    (
-                                                        $event.target as HTMLInputElement
-                                                    ).checked,
-                                                )
-                                            "
-                                        />
-                                        <span class="min-w-0">
-                                            <b class="font-semibold">{{
-                                                k.skill
-                                            }}</b>
-                                            <span
-                                                v-if="
-                                                    picked.dupOf[skillId(t, k)]
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                class="mt-0.5 size-4"
+                                                :checked="
+                                                    pickedTemplates.includes(
+                                                        t.key,
+                                                    ) &&
+                                                    !untickedSkills.includes(
+                                                        skillId(t, k),
+                                                    )
                                                 "
-                                                class="ml-1.5 rounded-full bg-amber-100 px-2 py-px text-[11.5px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
-                                                >Also in
-                                                {{
-                                                    picked.dupOf[skillId(t, k)]
-                                                }}
-                                                · added once</span
-                                            >
-                                            <span
-                                                v-if="k.description"
-                                                class="block text-[13px] text-muted-foreground"
-                                                >{{ k.description }}</span
-                                            >
-                                        </span>
-                                    </label>
+                                                :disabled="
+                                                    !pickedTemplates.includes(
+                                                        t.key,
+                                                    ) || !!submitting
+                                                "
+                                                @change="
+                                                    toggleSkill(
+                                                        t,
+                                                        k,
+                                                        (
+                                                            $event.target as HTMLInputElement
+                                                        ).checked,
+                                                    )
+                                                "
+                                            />
+                                            <span class="min-w-0">
+                                                <b class="font-semibold">{{
+                                                    k.skill
+                                                }}</b>
+                                                <span
+                                                    v-if="
+                                                        picked.dupOf[
+                                                            skillId(t, k)
+                                                        ]
+                                                    "
+                                                    class="ml-1.5 rounded-full bg-amber-100 px-2 py-px text-[11.5px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                                    >Also in
+                                                    {{
+                                                        picked.dupOf[
+                                                            skillId(t, k)
+                                                        ]
+                                                    }}
+                                                    · added once</span
+                                                >
+                                                <span
+                                                    v-if="k.description"
+                                                    class="block text-[13px] text-muted-foreground"
+                                                    >{{ k.description }}</span
+                                                >
+                                            </span>
+                                        </label>
+                                    </WhyItMatters>
                                     <details class="mt-1 ml-6.5 text-[12.5px]">
                                         <summary
                                             class="cursor-pointer text-muted-foreground"
                                         >
                                             {{
                                                 plural(
-                                                    parseCriteriaItems(
-                                                        k.criteria ?? '',
-                                                    ).length,
+                                                    k.items?.length ?? 0,
                                                     'win criterion',
                                                     'win criteria',
                                                 )
                                             }}
                                         </summary>
-                                        <ul class="mt-1 list-disc pl-5">
+                                        <ul
+                                            class="mt-1 list-disc space-y-1 pl-5"
+                                        >
                                             <li
-                                                v-for="(
-                                                    c, ci
-                                                ) in parseCriteriaItems(
-                                                    k.criteria ?? '',
-                                                )"
+                                                v-for="(c, ci) in k.items"
                                                 :key="ci"
                                             >
                                                 {{ c.text }}
+                                                <CriterionLinkChips
+                                                    :links="c.links"
+                                                />
                                             </li>
                                             <li
-                                                v-if="
-                                                    !parseCriteriaItems(
-                                                        k.criteria ?? '',
-                                                    ).length
-                                                "
+                                                v-if="!k.items?.length"
                                                 class="text-muted-foreground"
                                             >
                                                 No criteria

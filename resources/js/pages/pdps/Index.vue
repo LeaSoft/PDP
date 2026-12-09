@@ -45,6 +45,7 @@ export type PdpSkill = {
     pdp_id: number;
     skill: string;
     description?: string;
+    why?: string | null;
     criteria?: string;
     priority: 'Low' | 'Medium' | 'High';
     eta?: string;
