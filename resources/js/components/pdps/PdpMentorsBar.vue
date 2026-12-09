@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PersonOption from '@/components/common/PersonOption.vue';
+import { Link } from '@inertiajs/vue3';
 import { Share2, UserPlus, X } from 'lucide-vue-next';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 
@@ -32,6 +33,14 @@ const options = computed(() =>
         ? props.userOptions.filter((u) => u.id !== props.meId)
         : props.userOptions,
 );
+// "Create a PDP for them": when the search narrowed Share down to one person, they are
+// pre-filled in "PDP for" on the Create page
+const createForHref = computed(() => {
+    const only = options.value.length === 1 ? options.value[0] : null;
+    return only?.email
+        ? '/pdps/new?for=' + encodeURIComponent(only.email)
+        : '/pdps/new';
+});
 const isMentor = (u: Curator) => props.curators.some((c) => c.id === u.id);
 const isOwner = (u: Curator) => props.ownerId != null && u.id === props.ownerId;
 
@@ -162,6 +171,18 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                         : 'Choose who gets a copy of this PDP'
                 }}
             </div>
+            <p
+                v-if="picker === 'share'"
+                class="mb-2 text-xs text-muted-foreground"
+            >
+                The copy becomes theirs: you won’t see it or their progress.
+                Want to stay a mentor?
+                <Link
+                    :href="createForHref"
+                    class="font-medium text-primary underline-offset-2 hover:underline"
+                    >Create a PDP for them</Link
+                >.
+            </p>
             <input
                 ref="searchInput"
                 :value="curatorEmail"

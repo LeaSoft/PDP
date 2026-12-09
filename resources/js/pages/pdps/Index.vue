@@ -1343,16 +1343,20 @@ async function shareToUser(u: Curator) {
         return;
     }
     // A shared copy can't be taken back, so confirm the recipient
+    const pdpId = selectedPdpId.value;
+    const title = selectedPdp.value?.title;
     const ok = await confirmDialog(
         `Share a copy of this PDP with ${u.name || u.email}?`,
     );
     if (!ok) return;
     try {
-        await http(`/pdps/${selectedPdpId.value}/transfer.json`, {
+        await http(`/pdps/${pdpId}/transfer.json`, {
             method: 'POST',
             body: JSON.stringify({ user_id: u.id }),
         });
-        notifySuccess('PDP shared. The user will see a copy in their list.');
+        notifySuccess(
+            `A copy of ${title ? `“${title}”` : 'this PDP'} is shared with ${u.name || u.email}. They got a notification.`,
+        );
         curatorEmail.value = '';
     } catch (e: any) {
         notifyError('Failed to share: ' + (e?.message || 'Error'));
@@ -1472,7 +1476,9 @@ async function refreshUnseen() {
                     u.searchParams.get('criterion') || '',
                     10,
                 );
-                if (!Number.isFinite(pdp)) continue;
+                // Badges come from progress notifications, which always name a skill;
+                // "New PDP for you" / "A PDP was shared with you" are not comments
+                if (!Number.isFinite(pdp) || !Number.isFinite(skill)) continue;
 
                 // Per-PDP counters (only approved/commented requested for list badges)
                 const t = parseUnseenType(n?.type);

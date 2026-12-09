@@ -744,30 +744,46 @@ class PdpController extends Controller
             return response()->json(['message' => 'Cannot transfer to the same owner'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        // Create new PDP under target user with reset timeline/status
-        $new = Pdp::create([
-            'user_id' => $targetUserId,
-            'title' => (string) $pdp->title,
-            'description' => $pdp->description,
-            'priority' => (string) $pdp->priority,
-            'eta' => null,
-            'status' => 'Planned',
-        ]);
-
-        // Copy skills with reset eta/status and criteria checkmarks removed
-        $skills = $pdp->skills()->orderBy('order_column')->orderBy('id')->get();
-        foreach ($skills as $index => $s) {
-            PdpSkill::create([
-                'pdp_id' => $new->id,
-                'skill' => (string) $s->skill,
-                'description' => $s->description,
-                'criteria' => $this->normalizeCriteriaForTransfer((string) ($s->criteria ?? '')),
-                'priority' => (string) $s->priority,
+        // The copy, its skills and the recipient's notification are saved together:
+        // a failed step leaves nothing behind, so a retry can't make a second copy
+        $sharer = $request->user();
+        $new = DB::transaction(function () use ($pdp, $targetUserId, $sharer) {
+            // Create new PDP under target user with reset timeline/status
+            $new = Pdp::create([
+                'user_id' => $targetUserId,
+                'title' => (string) $pdp->title,
+                'description' => $pdp->description,
+                'priority' => (string) $pdp->priority,
                 'eta' => null,
                 'status' => 'Planned',
-                'order_column' => $s->order_column ?? $index,
             ]);
-        }
+
+            // Copy skills with reset eta/status and criteria checkmarks removed
+            $skills = $pdp->skills()->orderBy('order_column')->orderBy('id')->get();
+            foreach ($skills as $index => $s) {
+                PdpSkill::create([
+                    'pdp_id' => $new->id,
+                    'skill' => (string) $s->skill,
+                    'description' => $s->description,
+                    'criteria' => $this->normalizeCriteriaForTransfer((string) ($s->criteria ?? '')),
+                    'priority' => (string) $s->priority,
+                    'eta' => null,
+                    'status' => 'Planned',
+                    'order_column' => $s->order_column ?? $index,
+                ]);
+            }
+
+            // The recipient learns about the copy (it lands in their My PDPs)
+            app(NotificationService::class)->send(
+                $targetUserId,
+                'A PDP was shared with you',
+                ($sharer->name ?: 'Someone')." shared a copy of the PDP “{$new->title}” with you. It is in your My PDPs.",
+                'info',
+                "/pdps/{$new->id}"
+            );
+
+            return $new;
+        });
 
         return response()->json($new->fresh()->loadCount('skills'), Response::HTTP_CREATED);
     }
