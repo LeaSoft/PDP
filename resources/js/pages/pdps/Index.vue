@@ -14,9 +14,10 @@ import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount
 import AppLayout from '@/layouts/AppLayout.vue';
 import { parseCriteriaItems } from '@/utils/criteria';
 import { formatKyivDateTime } from '@/utils/date';
+import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
-import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import { Check, Download, Lock, Pencil } from 'lucide-vue-next';
 import { computed, onMounted, reactive, ref, watch, type Ref } from 'vue';
 
@@ -52,6 +53,7 @@ export type PdpSkill = {
     why?: string | null;
     criteria?: string;
     pending?: Record<string, number>;
+    entries?: Record<string, number>;
     priority: 'Low' | 'Medium' | 'High';
     eta?: string;
     status: 'Planned' | 'In Progress' | 'Done' | 'Blocked';
@@ -149,8 +151,20 @@ const pageTitle = computed(() => {
 });
 const pageDescription = computed(() =>
     isPdpPage.value
-        ? selectedPdp.value?.description || undefined
+        ? selectedPdp.value
+            ? selectedPdp.value.description || undefined
+            : pdpsLoaded.value
+              ? 'It may have been deleted, or you have no access to it.'
+              : undefined
         : 'PDP is a plan that contains a list of skills/tasks to achieve. Open a PDP to work with its skills, progress entries and annex.',
+);
+const pendingEntries = computed(() =>
+    skills.value.reduce(
+        (n, s) =>
+            n +
+            Object.values(s.pending ?? {}).reduce((a, b) => a + Number(b), 0),
+        0,
+    ),
 );
 const pdpTabs = computed(() => [
     {
@@ -160,7 +174,13 @@ const pdpTabs = computed(() => [
             ? skills.value.length
             : (selectedPdp.value?.skills_count ?? 0),
     },
-    { key: 'Annex' as const, label: 'Progress & Annex', count: null },
+    // Entries waiting for approval (amber), as in the prototype
+    {
+        key: 'Annex' as const,
+        label: 'Progress & Annex',
+        // Nothing can be approved on a closed PDP
+        count: isClosed.value ? null : pendingEntries.value || null,
+    },
 ]);
 
 // "Close PDP" sets the status Done; a Done PDP is shown read-only until reopened.
@@ -713,11 +733,16 @@ async function loadSkills(pdpId: number) {
     await refreshUnseen();
 }
 
+// 'loading' / 'failed': the read-only mentors row doesn't say "none" then
+const curatorsState = ref<'loading' | 'ready' | 'failed'>('loading');
 async function loadCurators(pdpId: number) {
+    curatorsState.value = 'loading';
     try {
         curators.value = await http(`/pdps/${pdpId}/curators.json`);
+        curatorsState.value = 'ready';
     } catch {
         curators.value = [];
+        curatorsState.value = 'failed';
     }
 }
 
@@ -829,7 +854,7 @@ async function buildAnnexPdf(JsPDFCtor: any, data: any) {
     const meta: string[] = [];
     if (pdp.status) meta.push(`Status: ${pdp.status}`);
     if (pdp.priority) meta.push(`Priority: ${pdp.priority}`);
-    if (pdp.eta) meta.push(`ETA: ${pdp.eta}`);
+    if (pdp.eta) meta.push(`ETA: ${formatEta(pdp.eta)}`);
     const owner =
         (data && data.owner) || (selectedPdp?.value as any)?.user || null;
     const ownerLine = owner
@@ -991,8 +1016,8 @@ async function publishDraft(p: Pdp) {
         notifySuccess(`Published · visible to ${who.join(', ')}`);
         await Promise.all([loadPdps(), loadSharedPdps()]);
         if (selectedPdpId.value === p.id) {
-            if (pdps.value.some((x) => x.id === p.id)) await loadCurators(p.id);
-            else curators.value = [];
+            // Yours or someone else's now: both see the mentors
+            await loadCurators(p.id);
         }
     } catch (e) {
         let msg = '';
@@ -1461,12 +1486,8 @@ onMounted(async () => {
         return;
     if (deepPdp) {
         selectedPdpId.value = deepPdp;
-        // Load curators only for owned PDPs
-        if (pdps.value.some((p) => p.id === deepPdp)) {
-            loadCurators(deepPdp);
-        } else {
-            curators.value = [];
-        }
+        // The owner manages the mentors; a mentor sees them read-only
+        loadCurators(deepPdp);
         // Skills are needed on both tabs (tab count, progress-modal deep links)
         try {
             await loadSkills(deepPdp);
@@ -1570,7 +1591,20 @@ async function refreshUnseen() {
             >
             <span v-if="selectedPdp.is_draft">· Draft</span>
             <span>{{ selectedPdp.priority }} priority</span>
-            <span v-if="selectedPdp.eta">· ETA {{ selectedPdp.eta }}</span>
+            <span
+                v-if="selectedPdp.eta"
+                :class="
+                    !isClosed && etaIsOverdue(selectedPdp.eta)
+                        ? 'font-medium text-red-600 dark:text-red-400'
+                        : ''
+                "
+                :title="
+                    !isClosed && etaIsOverdue(selectedPdp.eta)
+                        ? 'The ETA has passed'
+                        : undefined
+                "
+                >· ETA {{ formatEta(selectedPdp.eta) }}</span
+            >
             <span v-if="selectedPdpIsCurator && (selectedPdp as any).user">
                 · Owner:
                 {{
@@ -1687,6 +1721,37 @@ async function refreshUnseen() {
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    <div
+                        v-if="!selectedPdpIsOwner"
+                        class="flex flex-wrap items-center gap-1.5 text-sm"
+                        data-test="pdp-mentors-readonly"
+                    >
+                        <span class="text-muted-foreground">Mentors:</span>
+                        <span
+                            v-for="c in curators"
+                            :key="c.id"
+                            class="rounded-full border px-2.5 py-0.5 text-[13px]"
+                            :title="c.email"
+                            >{{
+                                c.id === me?.id ? 'You' : c.name || c.email
+                            }}</span
+                        >
+                        <span
+                            v-if="curatorsState === 'loading'"
+                            class="text-muted-foreground"
+                            >…</span
+                        >
+                        <span
+                            v-else-if="curatorsState === 'failed'"
+                            class="text-muted-foreground"
+                            >couldn’t load</span
+                        >
+                        <span
+                            v-else-if="!curators.length"
+                            class="text-muted-foreground"
+                            >none</span
+                        >
+                    </div>
                     <PdpMentorsBar
                         v-if="selectedPdpIsOwner"
                         :curators="curators"
@@ -1736,13 +1801,9 @@ async function refreshUnseen() {
                                 <Check class="size-4" />
                                 Close PDP
                             </button>
-                            <span
-                                class="grid size-[18px] cursor-help place-items-center rounded-full border text-[11px] font-bold text-muted-foreground"
-                                tabindex="0"
-                                title="Mark the PDP as completed (status Done). It becomes read-only. You can reopen it later."
-                                aria-label="About closing a PDP: it gets the status Done and becomes read-only; you can reopen it later."
-                                >?</span
-                            >
+                            <HelpTip
+                                text="Mark the PDP as completed (status Done). It becomes read-only. You can reopen it later."
+                            />
                         </span>
                         <button
                             type="button"
@@ -1783,7 +1844,14 @@ async function refreshUnseen() {
                             :class="
                                 activeTab === t.key
                                     ? 'bg-white/25 text-white'
-                                    : 'bg-muted text-muted-foreground'
+                                    : t.key === 'Annex'
+                                      ? 'bg-amber-100 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+                                      : 'bg-muted text-muted-foreground'
+                            "
+                            :title="
+                                t.key === 'Annex'
+                                    ? 'Entries waiting for approval'
+                                    : undefined
                             "
                             >{{ t.count }}</span
                         >
@@ -1859,16 +1927,12 @@ async function refreshUnseen() {
                 </div>
             </template>
 
-            <div
+            <!-- No such PDP or no access: the title and the description say so -->
+            <span
                 v-else-if="pdpsLoaded"
-                class="rounded-xl border p-5 text-sm text-muted-foreground"
+                hidden
                 data-test="pdp-not-found"
-            >
-                It may have been deleted, or you have no access to it.
-                <Link href="/pdps" class="ml-1 font-medium text-primary"
-                    >Back to PDP List</Link
-                >
-            </div>
+            ></span>
 
             <!-- PDP Modal -->
             <PdpFormModal

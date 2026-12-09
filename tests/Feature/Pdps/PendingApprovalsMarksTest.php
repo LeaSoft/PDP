@@ -139,4 +139,22 @@ class PendingApprovalsMarksTest extends TestCase
         $this->actingAs($mentor)->getJson("/pdps/{$open->id}/skills.json")->assertJsonPath('0.pending', ['0' => 1]);
         $this->actingAs($mentor)->getJson('/curator/mentees/pending-approvals/count.json')->assertJsonPath('total', 1);
     }
+
+    public function test_skills_count_entries_and_mentors_see_the_mentor_list(): void
+    {
+        [$owner, $mentor, $pdp, $skill] = $this->mentorWithSkill();
+        $this->pendingEntry($skill, $owner, 0);
+        $this->pendingEntry($skill, $owner, 0, 'approved');
+        $this->pendingEntry($skill, $owner, 1, 'rejected');
+
+        $this->actingAs($mentor)->getJson("/pdps/{$pdp->id}/skills.json")
+            ->assertJsonPath('0.entries', ['0' => 2, '1' => 1])
+            ->assertJsonPath('0.pending', ['0' => 1]);
+
+        $this->actingAs($mentor)->getJson("/pdps/{$pdp->id}/curators.json")
+            ->assertOk()
+            ->assertJsonPath('0.id', $mentor->id);
+        $stranger = User::factory()->create();
+        $this->actingAs($stranger)->getJson("/pdps/{$pdp->id}/curators.json")->assertForbidden();
+    }
 }

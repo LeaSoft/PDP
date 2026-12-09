@@ -10,6 +10,8 @@ type Skill = {
     criteria?: string;
     /** Entries waiting for a mentor's approval, by criterion index */
     pending?: Record<string, number>;
+    /** All progress entries, by criterion index */
+    entries?: Record<string, number>;
 };
 
 // Win criteria as checkboxes: tick = done (row turns green), text opens the progress entries.
@@ -81,6 +83,16 @@ const items = computed(() => parseCriteriaItems(props.skill.criteria));
                             class="relative inline-flex size-2 rounded-full bg-amber-500"
                         ></span>
                     </span>
+                    <span
+                        v-if="skill.entries?.[i]"
+                        class="text-xs whitespace-nowrap text-muted-foreground"
+                        >·
+                        {{
+                            skill.entries[i] === 1
+                                ? '1 entry'
+                                : `${skill.entries[i]} entries`
+                        }}</span
+                    >
                     <span
                         v-if="skill.pending?.[i]"
                         class="ml-1.5 inline-flex rounded-full px-1.5 py-px align-middle text-[11px] font-semibold whitespace-nowrap"
