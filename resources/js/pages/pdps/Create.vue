@@ -377,7 +377,26 @@ async function loadTemplates() {
     }
 }
 
-onMounted(() => {
+// "Create a PDP for them" (Share PDP) opens /pdps/new?for=<email>: that person is
+// pre-filled in "PDP for" (you are added as a mentor, as when picking them by hand)
+async function prefillOwner(): Promise<boolean> {
+    const email = new URLSearchParams(location.search).get('for')?.trim();
+    if (!email) return false;
+    try {
+        const found = (await searchUsers(email)).find(
+            (u) => u.email?.toLowerCase() === email.toLowerCase(),
+        );
+        // Only into an untouched form: what the person already typed is kept as is
+        if (!found || isDirty.value) return false;
+        owner.value = [found];
+        return true;
+    } catch {
+        // Not found or offline: "PDP for" stays empty, the person picks it by hand
+        return false;
+    }
+}
+
+onMounted(async () => {
     baseline.value = snapshot();
     loadTemplates();
     window.addEventListener('beforeunload', onBeforeUnload);
@@ -390,6 +409,11 @@ onMounted(() => {
         discardOpen.value = true;
         return false;
     });
+    // A pre-filled person is the starting point, not an unsaved change
+    if (await prefillOwner()) {
+        await nextTick();
+        baseline.value = snapshot();
+    }
 });
 onBeforeUnmount(() => {
     window.removeEventListener('beforeunload', onBeforeUnload);
