@@ -166,6 +166,25 @@ const pendingEntries = computed(() =>
         0,
     ),
 );
+// Criteria with entries waiting for approval: listed above the annex, where the tab count points
+const pendingCriteria = computed(() =>
+    skills.value.flatMap((s) => {
+        const items = parseCriteriaItems(s.criteria);
+        return Object.entries(s.pending ?? {})
+            .filter(([i, n]) => Number(n) > 0 && items[Number(i)])
+            .map(([i, n]) => ({
+                skillId: s.id,
+                skill: s.skill,
+                index: Number(i),
+                text: items[Number(i)].text,
+                count: Number(n),
+            }));
+    }),
+);
+function openPendingCriterion(skillId: number, index: number) {
+    const s = skills.value.find((x) => x.id === skillId);
+    if (s) openProgressModal(s, index);
+}
 const pdpTabs = computed(() => [
     {
         key: 'Manage' as const,
@@ -561,6 +580,7 @@ async function deleteProgressEntry(id: number) {
 }
 
 async function toggleCriterionDone(s: PdpSkill, index: number, done: boolean) {
+    const wasDone = s.status === 'Done';
     try {
         await http(
             `/pdps/${s.pdp_id}/skills/${s.id}/criteria/${index}/done.json`,
@@ -569,12 +589,23 @@ async function toggleCriterionDone(s: PdpSkill, index: number, done: boolean) {
                 body: JSON.stringify({ done }),
             },
         );
-        if (selectedPdpId.value) await loadSkills(selectedPdpId.value);
     } catch (e: any) {
         notifyError(
             'Failed to update criterion state: ' + (e?.message || 'Error'),
         );
+        return;
     }
+    // The tick is saved: a failed reload is not a failed update (ticking again would undo it)
+    try {
+        if (selectedPdpId.value) await loadSkills(selectedPdpId.value);
+    } catch (e: any) {
+        notifyError('Failed to reload skills: ' + (e?.message || 'Error'));
+        return;
+    }
+    // The last criterion ticked: the server made the skill Done and it moved to the Done group
+    const now = skills.value.find((x) => x.id === s.id);
+    if (!wasDone && now?.status === 'Done')
+        notifySuccess('Skill done · moved to the bottom of the list');
 }
 
 async function saveCuratorComment(id: number) {
@@ -662,6 +693,9 @@ async function approveProgressEntry(id: number) {
         loadSkills(selectedPdpId.value).catch(() => {
             // shown on the next load
         });
+    // The approved entry goes into the annex: refresh it if it was loaded
+    if (annex.value && selectedPdpId.value)
+        loadAnnex(selectedPdpId.value).catch(() => {});
 }
 
 const xsrf = () => {
@@ -737,13 +771,17 @@ async function loadSkills(pdpId: number) {
 const curatorsState = ref<'loading' | 'ready' | 'failed'>('loading');
 async function loadCurators(pdpId: number) {
     curatorsState.value = 'loading';
+    let list: Curator[] = [];
+    let state: 'ready' | 'failed' = 'ready';
     try {
-        curators.value = await http(`/pdps/${pdpId}/curators.json`);
-        curatorsState.value = 'ready';
+        list = await http(`/pdps/${pdpId}/curators.json`);
     } catch {
-        curators.value = [];
-        curatorsState.value = 'failed';
+        state = 'failed';
     }
+    // A late answer for a PDP that is no longer open must not overwrite the current one
+    if (selectedPdpId.value !== pdpId) return;
+    curators.value = list;
+    curatorsState.value = state;
 }
 
 async function loadAnnex(pdpId: number) {
@@ -1016,8 +1054,11 @@ async function publishDraft(p: Pdp) {
         notifySuccess(`Published · visible to ${who.join(', ')}`);
         await Promise.all([loadPdps(), loadSharedPdps()]);
         if (selectedPdpId.value === p.id) {
-            // Yours or someone else's now: both see the mentors
-            await loadCurators(p.id);
+            // Yours, or one you mentor: you see the mentors. Made for someone else
+            // without you as a mentor: the API refuses (403), so don't ask
+            if (selectedPdpIsOwner.value || selectedPdpIsCurator.value)
+                await loadCurators(p.id);
+            else curators.value = [];
         }
     } catch (e) {
         let msg = '';
@@ -1922,7 +1963,10 @@ async function refreshUnseen() {
                         :selected-pdp="selectedPdp as any"
                         :annex="annex"
                         :is-owner="selectedPdpIsOwner && !isClosed"
+                        :pending="isClosed ? [] : pendingCriteria"
+                        :is-mentor="selectedPdpIsCurator"
                         @openProgressModal="openProgressModalFromAnnex"
+                        @openPending="openPendingCriterion"
                     />
                 </div>
             </template>

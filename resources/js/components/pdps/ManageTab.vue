@@ -66,6 +66,10 @@ const openSkills = computed(() =>
 const doneSkills = computed(() =>
     props.skills.filter((s) => s.status === 'Done'),
 );
+// "Untick a criterion" only helps when a Done skill has criteria (status can also be set by hand)
+const doneHasCriteria = computed(() =>
+    doneSkills.value.some((s) => parseCriteriaItems(s.criteria).length > 0),
+);
 
 // Tour targets (win criteria, ETA) sit on the first row shown, whichever group it is in
 const firstSkillId = computed(
@@ -266,6 +270,12 @@ function etaClass(s: PdpSkill) {
                                         class="mr-1 inline size-3.5 align-[-2px] text-primary"
                                     />
                                     Done · {{ group.length }}
+                                    <span
+                                        v-if="canEdit && doneHasCriteria"
+                                        class="font-normal tracking-normal normal-case"
+                                        >— untick a criterion to bring a skill
+                                        back</span
+                                    >
                                 </td>
                             </tr>
                             <tr
