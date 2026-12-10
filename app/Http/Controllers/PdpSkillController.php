@@ -21,6 +21,28 @@ class PdpSkillController extends Controller
         abort_unless($pdp->curators()->where('user_id', $request->user()->id)->exists(), Response::HTTP_FORBIDDEN);
     }
 
+    /** A PDP has one skill per name (trimmed, case ignored); the skill itself may keep its name. */
+    private function uniqueName(Pdp $pdp, ?PdpSkill $self = null): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($pdp, $self) {
+            if (! is_string($value)) {
+                return;
+            }
+            $name = mb_strtolower(trim($value));
+            // A skill keeps its name even when another one repeats it (e.g. from a template)
+            if ($self && mb_strtolower(trim((string) $self->skill)) === $name) {
+                return;
+            }
+            $taken = $pdp->skills()
+                ->when($self, fn ($q) => $q->whereKeyNot($self->id))
+                ->pluck('skill')
+                ->contains(fn ($s) => mb_strtolower(trim((string) $s)) === $name);
+            if ($taken) {
+                $fail('This PDP already has a skill with this name');
+            }
+        };
+    }
+
     public function index(Request $request, Pdp $pdp)
     {
         $this->authorizePdp($request, $pdp);
@@ -60,8 +82,9 @@ class PdpSkillController extends Controller
     {
         $this->authorizePdp($request, $pdp);
         $data = $request->validate([
-            'skill' => ['required','string','max:255'],
+            'skill' => ['bail','required','string','max:255', $this->uniqueName($pdp)],
             'description' => ['nullable','string','max:20000'],
+            'why' => ['nullable','string','max:1000'],
             'criteria' => ['nullable','string','max:20000'],
             'priority' => ['required','in:Low,Medium,High'],
             'eta' => ['nullable','string','max:255'],
@@ -77,15 +100,20 @@ class PdpSkillController extends Controller
         $this->authorizePdp($request, $pdp);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
         $data = $request->validate([
-            'skill' => ['sometimes','required','string','max:255'],
+            'skill' => ['bail','sometimes','required','string','max:255', $this->uniqueName($pdp, $skill)],
             'description' => ['nullable','string','max:20000'],
+            'why' => ['nullable','string','max:1000'],
             'criteria' => ['nullable','string','max:20000'],
+            // The criteria the form was opened with (see PdpSkillService::updateSkill)
+            'criteria_base' => ['nullable','string','max:20000'],
             'priority' => ['sometimes','required','in:Low,Medium,High'],
             'eta' => ['nullable','string','max:255'],
             'status' => ['sometimes','required','in:Planned,In Progress,Done,Blocked'],
             'order_column' => ['nullable','integer','min:0'],
         ]);
-        $skill = $this->service->updateSkill($skill, $data);
+        $base = array_key_exists('criteria_base', $data) ? (string) $data['criteria_base'] : null;
+        unset($data['criteria_base']);
+        $skill = $this->service->updateSkill($skill, $data, $base);
         return response()->json($skill);
     }
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Nested dialog shown on top of a form modal when it is closed with changes.
+// Nested dialog shown on top of a form modal when it is closed with changes
+// (or, with title/description/confirmLabel, any red confirm inside a form modal).
 import {
     Dialog,
     DialogContent,
@@ -7,7 +8,12 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 
-defineProps<{ open: boolean; title?: string; description?: string }>();
+defineProps<{
+    open: boolean;
+    title?: string;
+    description?: string;
+    confirmLabel?: string;
+}>();
 const emit = defineEmits<{
     (e: 'update:open', v: boolean): void;
     (e: 'discard'): void;
@@ -46,7 +52,7 @@ const emit = defineEmits<{
                     data-test="discard-confirm"
                     @click="emit('discard')"
                 >
-                    Discard
+                    {{ confirmLabel ?? 'Discard' }}
                 </button>
             </div>
         </DialogContent>
