@@ -12,7 +12,7 @@ class PdpSkillCriterionProgressRepository
         return PdpSkillCriterionProgress::query()
             ->where('pdp_skill_id', $skillId)
             ->where('criterion_index', $index)
-            ->with('user:id,name,email')
+            ->with(['user:id,name,email', 'files'])
             ->orderBy('created_at')
             ->get();
     }
@@ -23,7 +23,7 @@ class PdpSkillCriterionProgressRepository
             ->where('pdp_skill_id', $skillId)
             ->where('criterion_index', $index)
             ->where('approved', true)
-            ->with('user:id,name,email')
+            ->with(['user:id,name,email', 'files'])
             ->orderBy('created_at')
             ->get();
     }

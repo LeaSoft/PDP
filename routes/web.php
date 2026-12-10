@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use App\Http\Controllers\PdpController;
+use App\Http\Controllers\PdpProgressFileController;
 use App\Http\Controllers\PdpSkillController;
 use App\Http\Controllers\PdpProgressController;
 use App\Http\Controllers\UserProfessionalLevelController;
@@ -113,6 +114,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('/pdps/{pdp}/skills/{skill}/criteria/{index}/progress/{entry}/comment.json', [PdpSkillController::class, 'commentProgress'])->whereNumber('index')->whereNumber('entry');
     Route::post('/pdps/{pdp}/skills/{skill}/criteria/{index}/progress/{entry}/approve.json', [PdpSkillController::class, 'approveProgress'])->whereNumber('index')->whereNumber('entry');
     Route::delete('/pdps/{pdp}/skills/{skill}/criteria/{index}/progress/{entry}.json', [PdpSkillController::class, 'deleteProgress'])->whereNumber('index')->whereNumber('entry');
+    // Images and files of a progress entry
+    Route::post('/pdps/{pdp}/skills/{skill}/criteria/{index}/progress/{entry}/files.json', [PdpProgressFileController::class, 'store'])->whereNumber('index')->whereNumber('entry')->middleware('throttle:60,1');
+    Route::get('/progress-files/{file}', [PdpProgressFileController::class, 'show'])->whereNumber('file');
+    Route::delete('/progress-files/{file}.json', [PdpProgressFileController::class, 'destroy'])->whereNumber('file');
 
     // Annex JSON (document-like view)
     Route::get('/pdps/{pdp}/annex.json', [PdpSkillController::class, 'annex']);

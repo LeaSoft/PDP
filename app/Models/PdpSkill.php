@@ -35,4 +35,10 @@ class PdpSkill extends Model
     {
         return $this->belongsTo(Pdp::class);
     }
+
+    protected static function booted(): void
+    {
+        // Files of its progress entries leave the disk with it (rows go by cascade)
+        \App\Support\ProgressFiles::bind(self::class, 'skill');
+    }
 }

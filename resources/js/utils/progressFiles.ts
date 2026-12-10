@@ -1,0 +1,128 @@
+// Images and files of progress entries: limits (same as PdpProgressFileController),
+// labels and the upload request.
+
+export const FILE_MAX_BYTES = 10 * 1024 * 1024;
+export const FILES_PER_ENTRY = 10;
+export const FILE_EXTENSIONS = [
+    'png',
+    'jpg',
+    'jpeg',
+    'gif',
+    'webp',
+    'pdf',
+    'doc',
+    'docx',
+    'xls',
+    'xlsx',
+    'ppt',
+    'pptx',
+    'csv',
+    'txt',
+    'json',
+    'zip',
+    'mp4',
+    'mov',
+    'webm',
+];
+export const FILE_ACCEPT = FILE_EXTENSIONS.map((e) => '.' + e).join(',');
+
+export interface ProgressFile {
+    id: number;
+    name: string;
+    mime: string;
+    size: number;
+    url: string;
+    is_image: boolean;
+}
+
+export function fileExt(name: string): string {
+    const m = name.match(/\.([a-z0-9]+)$/i);
+    return m ? m[1].toLowerCase() : '';
+}
+
+/** "37 KB", "1.2 MB" */
+export function formatSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`;
+}
+
+/** Why a file can't be attached, or '' */
+export function fileProblem(file: File): string {
+    if (!FILE_EXTENSIONS.includes(fileExt(file.name)))
+        return `“${file.name}” can’t be attached: this file type isn’t supported`;
+    if (file.size > FILE_MAX_BYTES)
+        return `“${file.name}” is larger than 10 MB`;
+    return '';
+}
+
+/** A pasted screenshot comes as "image.png": give it a readable, unique name */
+export function namePasted(file: File): File {
+    if (!/^image\.(png|jpe?g|gif|webp)$/i.test(file.name)) return file;
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+    return new File([file], `Screenshot ${stamp}.${fileExt(file.name)}`, {
+        type: file.type,
+    });
+}
+
+function xsrf(): string {
+    const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+}
+
+/** The server's reason ("A file can be up to 10 MB"), or a short fallback */
+async function errorText(res: Response): Promise<string> {
+    try {
+        const body = await res.json();
+        const first = Object.values(body?.errors ?? {})[0] as
+            | string[]
+            | undefined;
+        return first?.[0] || body?.message || `Error ${res.status}`;
+    } catch {
+        return res.status === 413
+            ? 'The file is too large'
+            : `Error ${res.status}`;
+    }
+}
+
+/** Uploads one file to an entry; throws with the reason */
+export async function uploadEntryFile(
+    pdpId: number,
+    skillId: number,
+    index: number,
+    entryId: number,
+    file: File,
+): Promise<ProgressFile> {
+    const body = new FormData();
+    body.append('file', file);
+    const res = await fetch(
+        `/pdps/${pdpId}/skills/${skillId}/criteria/${index}/progress/${entryId}/files.json`,
+        {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': xsrf(),
+            },
+            body,
+        },
+    );
+    if (!res.ok) throw new Error(await errorText(res));
+    return res.json();
+}
+
+export async function deleteEntryFile(fileId: number): Promise<void> {
+    const res = await fetch(`/progress-files/${fileId}.json`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-XSRF-TOKEN': xsrf(),
+        },
+    });
+    if (!res.ok) throw new Error(await errorText(res));
+}

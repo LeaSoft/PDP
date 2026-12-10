@@ -30,6 +30,9 @@ RUN set -eux \
 # Composer binary
 COPY --from=composer:latest /usr/bin/composer /usr/local/bin/composer
 
+# Upload limits for progress entry files (10 MB each)
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
+
 # ======================
 # Development image
 # ======================

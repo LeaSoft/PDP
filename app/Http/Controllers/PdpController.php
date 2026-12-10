@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Pdp;
 use App\Support\BlockedStatus;
+use App\Support\ProgressFiles;
 use App\Models\PdpSkill;
 use App\Models\PdpSkillCriterionProgress;
 use App\Models\PdpTemplate;
@@ -1187,10 +1188,12 @@ class PdpController extends Controller
 
         // Remove PDP skills that originated from this template (but keep manual overrides)
         if (! empty($keys)) {
-            PdpSkill::query()
+            $doomed = PdpSkill::query()
                 ->whereIn('template_skill_key', $keys)
-                ->where('is_manual_override', false)
-                ->delete();
+                ->where('is_manual_override', false);
+            $paths = ProgressFiles::paths('skill', (clone $doomed)->pluck('id')->all());
+            $doomed->delete();
+            ProgressFiles::remove($paths);
         }
 
         // Detach pdps from this template

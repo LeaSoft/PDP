@@ -8,6 +8,7 @@ use App\Models\PdpSkillCriterionProgress;
 use App\Repositories\PdpSkillCriterionProgressRepository;
 use App\Repositories\PdpSkillRepository;
 use App\Support\CriterionLinks;
+use App\Support\ProgressFiles;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -169,7 +170,9 @@ class PdpSkillService
         foreach ($rows as $row) {
             $old = (int) $row->criterion_index;
             if (! array_key_exists($old, $map)) {
+                $paths = ProgressFiles::paths('entry', $row->id);
                 PdpSkillCriterionProgress::query()->whereKey($row->id)->delete();
+                ProgressFiles::remove($paths);
             } elseif ($map[$old] !== $old) {
                 PdpSkillCriterionProgress::query()->whereKey($row->id)->update(['criterion_index' => $map[$old]]);
             }
