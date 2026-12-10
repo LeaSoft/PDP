@@ -34,31 +34,215 @@ class PdpSkillService
 
     public function createSkill(Pdp $pdp, array $data): PdpSkill
     {
+        $data = $this->cleanSkillData($data);
+        if (array_key_exists('criteria', $data)) {
+            [$data['criteria']] = $this->cleanCriteria($data['criteria']);
+            // "Becomes Done when all win criteria are done", from the start too
+            $items = $this->parseCriteriaItemsWithDone((string) $data['criteria']);
+            if ($items && ($data['status'] ?? null) !== 'Blocked'
+                && ! in_array(false, array_map(fn ($it) => ! empty($it['done']), $items), true)) {
+                $data['status'] = 'Done';
+            }
+        }
         return $this->skillRepo->createForPdp($pdp, $data);
     }
 
-    public function updateSkill(PdpSkill $skill, array $data): PdpSkill
+    /**
+     * Criteria changed in the form (added, removed, ticked) and the status was left
+     * as it was: all done → Done; a Done skill with an open criterion → In Progress.
+     * A status picked in the form, Blocked, and an unchanged list are kept.
+     */
+    private function statusFromCriteria(PdpSkill $skill, array $data): array
     {
-        // Manual override rules:
-        // Mark as overridden ONLY when user changes structural/template fields
-        // (skill name, description, or criteria text). Changing status/priority/eta/order
-        // should NOT block future template syncs.
-        if (!empty($skill->template_skill_key)) {
-            $shouldOverride = false;
-            foreach (['skill','description','criteria'] as $field) {
-                if (array_key_exists($field, $data)) {
-                    $newVal = $data[$field];
-                    if ($skill->$field !== $newVal) {
-                        $shouldOverride = true;
-                        break;
+        if (($data['status'] ?? $skill->status) !== $skill->status || $skill->status === 'Blocked') {
+            return $data;
+        }
+        $state = fn (string $raw) => array_map(fn ($it) => [$it['text'], ! empty($it['done'])], $this->parseCriteriaItemsWithDone($raw));
+        $before = $state((string) $skill->criteria);
+        $after = $state((string) $data['criteria']);
+        if ($after === $before || ! $after) {
+            return $data;
+        }
+        $allDone = ! in_array(false, array_column($after, 1), true);
+        if ($allDone) {
+            $data['status'] = 'Done';
+        } elseif ($skill->status === 'Done') {
+            $data['status'] = 'In Progress';
+        }
+
+        return $data;
+    }
+
+    /** What a criterion takes from a template: its text and links. */
+    private function templatePart(string $raw): array
+    {
+        return array_map(fn ($it) => [$it['text'], $it['links'] ?? []], $this->parseCriteriaItems($raw));
+    }
+
+    /** Trimmed name; an empty "Why it matters" is stored as null. */
+    private function cleanSkillData(array $data): array
+    {
+        if (array_key_exists('skill', $data)) {
+            $data['skill'] = trim((string) $data['skill']);
+        }
+        if (array_key_exists('why', $data)) {
+            $why = trim((string) $data['why']);
+            $data['why'] = $why !== '' ? $why : null;
+        }
+        return $data;
+    }
+
+    /**
+     * Criteria from the skill form: [{text, done?, comment?, links?, from?}].
+     * `from` is the criterion's index before the edit (null for a new one); it is
+     * not stored, but says where its progress entries go. Returns the JSON to
+     * store and, when the form sent `from`, the map old index → new index.
+     *
+     * @return array{0: ?string, 1: ?array<int,int>}
+     */
+    private function cleanCriteria(?string $raw): array
+    {
+        $parsed = json_decode((string) $raw, true);
+        if (! is_array($parsed) || ! array_is_list($parsed)) {
+            return [$raw, null];
+        }
+        $items = [];
+        // An empty list removes every criterion: all their entries go too
+        $map = $parsed === [] ? [] : null;
+        foreach ($parsed as $it) {
+            if (is_array($it) && array_key_exists('from', $it)) {
+                $map ??= [];
+            }
+            $text = trim((string) (is_array($it) ? ($it['text'] ?? '') : (is_string($it) ? $it : '')));
+            if ($text === '') {
+                continue;
+            }
+            $item = ['text' => $text];
+            if (is_array($it)) {
+                $comment = trim((string) ($it['comment'] ?? ''));
+                if ($comment !== '') {
+                    $item['comment'] = $comment;
+                }
+                $item['done'] = ! empty($it['done']);
+                $item = CriterionLinks::attach($item, $it['links'] ?? null);
+                if (isset($it['from']) && is_int($it['from']) && $it['from'] >= 0) {
+                    $map ??= [];
+                    // The first criterion that claims an old index gets its entries
+                    if (! array_key_exists($it['from'], $map)) {
+                        $map[$it['from']] = count($items);
                     }
                 }
             }
-            if ($shouldOverride) {
-                $data['is_manual_override'] = true;
+            $items[] = $item;
+        }
+        $json = $items ? json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+
+        return [$json, $map];
+    }
+
+    /** Progress entries follow their criterion; entries of a removed criterion are deleted. */
+    private function moveProgress(PdpSkill $skill, array $map): void
+    {
+        $rows = PdpSkillCriterionProgress::query()->where('pdp_skill_id', $skill->id)->get(['id', 'criterion_index']);
+        foreach ($rows as $row) {
+            $old = (int) $row->criterion_index;
+            if (! array_key_exists($old, $map)) {
+                PdpSkillCriterionProgress::query()->whereKey($row->id)->delete();
+            } elseif ($map[$old] !== $old) {
+                PdpSkillCriterionProgress::query()->whereKey($row->id)->update(['criterion_index' => $map[$old]]);
             }
         }
-        return $this->skillRepo->update($skill, $data);
+    }
+
+    /**
+     * @param  ?string  $criteriaBase  the criteria the form was opened with: when they
+     *                                  changed since (another tab, a template sync), the
+     *                                  `from` indexes no longer fit and the save is refused
+     */
+    public function updateSkill(PdpSkill $skill, array $data, ?string $criteriaBase = null): PdpSkill
+    {
+        $data = $this->cleanSkillData($data);
+
+        return DB::transaction(function () use ($skill, $data, $criteriaBase) {
+            // The stored row, locked: ticks and progress may change meanwhile
+            $skill->setRawAttributes(PdpSkill::query()->lockForUpdate()->findOrFail($skill->id)->getAttributes(), true);
+
+            $map = null;
+            if (array_key_exists('criteria', $data)) {
+                [$data['criteria'], $map] = $this->cleanCriteria($data['criteria']);
+                if ($map !== null) {
+                    if ($criteriaBase !== null && $this->texts($criteriaBase) !== $this->texts((string) $skill->criteria)) {
+                        abort(409, 'The win criteria were changed meanwhile. Close the window and open the skill again.');
+                    }
+                    $data['criteria'] = $this->keepProgressState((string) $skill->criteria, $data['criteria'], $map);
+                }
+                $data = $this->statusFromCriteria($skill, $data);
+            }
+            // Manual override rules:
+            // Mark as overridden ONLY when user changes structural/template fields
+            // (skill name, description, why it matters, or criteria text/links).
+            // Changing status/priority/eta/order should NOT block future template syncs.
+            if (!empty($skill->template_skill_key)) {
+                $shouldOverride = false;
+                foreach (['skill','description','why','criteria'] as $field) {
+                    if (array_key_exists($field, $data)) {
+                        $newVal = $data[$field];
+                        // Criteria: only their texts and links come from the template, not ticks or comments
+                        $changed = match ($field) {
+                            'criteria' => $this->templatePart((string) $skill->criteria) !== $this->templatePart((string) $newVal),
+                            // Compared as the form sends them: trimmed, empty = none
+                            'skill', 'why' => trim((string) $skill->$field) !== trim((string) $newVal),
+                            default => $skill->$field !== $newVal,
+                        };
+                        if ($changed) {
+                            $shouldOverride = true;
+                            break;
+                        }
+                    }
+                }
+                if ($shouldOverride) {
+                    $data['is_manual_override'] = true;
+                }
+            }
+            if ($map !== null) {
+                $this->moveProgress($skill, $map);
+            }
+            return $this->skillRepo->update($skill, $data);
+        });
+    }
+
+    /** Criterion texts, in order. */
+    private function texts(string $raw): array
+    {
+        return array_column($this->parseCriteriaItems($raw), 'text');
+    }
+
+    /**
+     * Ticks and comments are not edited in the form: a kept criterion takes them
+     * from the stored one (a mentor may have ticked it while the form was open);
+     * a new criterion starts open.
+     *
+     * @param  array<int,int>  $map  old index → new index
+     */
+    private function keepProgressState(string $stored, ?string $json, array $map): ?string
+    {
+        if ($json === null) {
+            return null;
+        }
+        $old = $this->parseCriteriaItemsWithDone($stored);
+        $fromOf = array_flip($map);
+        $items = json_decode($json, true);
+        foreach ($items as $j => &$it) {
+            $prev = isset($fromOf[$j]) ? ($old[$fromOf[$j]] ?? null) : null;
+            $it['done'] = (bool) ($prev['done'] ?? false);
+            unset($it['comment']);
+            if (! empty($prev['comment'])) {
+                $it['comment'] = $prev['comment'];
+            }
+        }
+        unset($it);
+
+        return json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     public function deleteSkill(PdpSkill $skill): void

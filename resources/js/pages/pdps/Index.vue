@@ -313,52 +313,24 @@ const pdpForm = reactive<Pdp>({
 });
 
 const showSkillModal = ref(false);
+// Names of the PDP's other skills: the modal refuses a repeat
+const skillNamesTaken = computed(() =>
+    skills.value
+        .filter((s) => s.id !== editingSkillId.value)
+        .map((s) => s.skill),
+);
 const editingSkillId = ref<number | null>(null);
 const skillForm = reactive<PdpSkill>({
     id: 0,
     pdp_id: 0,
     skill: '',
     description: '',
+    why: '',
     criteria: '',
     priority: 'Medium',
     eta: '',
     status: 'Planned',
 });
-
-// Win Criteria helpers with per-item comments (stored as JSON in criteria string with legacy fallback)
-interface CriteriaItem {
-    text: string;
-    comment?: string;
-    done?: boolean;
-}
-const criteriaTextInput = ref('');
-const criteriaCommentInput = ref('');
-const criteriaItems = ref<CriteriaItem[]>([]);
-
-function resetCriteriaState(fromText: string = '') {
-    criteriaItems.value = parseCriteriaItems(fromText);
-    criteriaTextInput.value = '';
-    criteriaCommentInput.value = '';
-}
-
-function addCriteriaFromInput() {
-    const text = criteriaTextInput.value.trim();
-    const comment = criteriaCommentInput.value.trim();
-    if (!text) return;
-    criteriaItems.value.push({ text, comment: comment || undefined });
-    criteriaTextInput.value = '';
-    criteriaCommentInput.value = '';
-}
-
-function removeCriteriaAt(index: number) {
-    criteriaItems.value.splice(index, 1);
-}
-
-function updateCriteriaAt(index: number, text: string) {
-    if (index >= 0 && index < criteriaItems.value.length) {
-        criteriaItems.value[index].text = text;
-    }
-}
 
 // "Saving…" state of the PDP / skill modals; also blocks a second click
 const savingPdp = ref(false);
@@ -1297,19 +1269,22 @@ function openCreateSkill() {
         pdp_id: selectedPdpId.value,
         skill: '',
         description: '',
+        why: '',
         criteria: '',
+        entries: {},
         priority: 'Medium',
         eta: '',
         status: 'Planned',
     });
-    resetCriteriaState('');
     showSkillModal.value = true;
 }
 
+// Criteria the Edit Skill form opened with: the server refuses the save if they changed since
+let skillCriteriaOnOpen = '';
 function openEditSkill(s: PdpSkill) {
     editingSkillId.value = s.id;
+    skillCriteriaOnOpen = s.criteria ?? '';
     Object.assign(skillForm, { ...s });
-    resetCriteriaState(s.criteria || '');
     showSkillModal.value = true;
 }
 
@@ -1319,12 +1294,13 @@ async function saveSkill() {
         notifyError('Please fill the "Skill to achieve" field');
         return;
     }
-    // Serialize as JSON array of { text, comment } (backward compatible parser will read legacy)
-    skillForm.criteria = JSON.stringify(criteriaItems.value);
+    // Criteria come from the modal as JSON: [{ text, links?, done, comment?, from }]
     const body = JSON.stringify({
         skill: skillForm.skill,
         description: skillForm.description,
+        why: skillForm.why ?? '',
         criteria: skillForm.criteria,
+        ...(editingSkillId.value ? { criteria_base: skillCriteriaOnOpen } : {}),
         priority: skillForm.priority,
         eta: skillForm.eta,
         status: skillForm.status,
@@ -1347,13 +1323,26 @@ async function saveSkill() {
 async function deleteSkill(id: number) {
     if (!selectedPdpId.value) return;
     {
-        const ok = await confirmDialog('Delete this skill?');
+        const name = skills.value.find((s) => s.id === id)?.skill;
+        const ok = await confirmDialog(
+            `${name ? `“${name}”` : 'The skill'} and its progress entries will be deleted. This action can’t be undone.`,
+            { title: 'Delete skill?', confirmLabel: 'Delete', danger: true },
+        );
         if (!ok) return;
     }
-    await http(`/pdps/${selectedPdpId.value}/skills/${id}.json`, {
-        method: 'DELETE',
-    });
-    await loadSkills(selectedPdpId.value);
+    const pdpId = selectedPdpId.value;
+    try {
+        await http(`/pdps/${pdpId}/skills/${id}.json`, { method: 'DELETE' });
+    } catch {
+        notifyError('Couldn’t delete the skill. Try again.');
+        return;
+    }
+    notifySuccess('Skill deleted');
+    loadSkills(pdpId).catch(() =>
+        notifyError(
+            'Deleted, but the list could not be refreshed. Reload the page.',
+        ),
+    );
 }
 
 // derived flags are handled in child components
@@ -2026,13 +2015,9 @@ async function refreshUnseen() {
                 v-model:open="showSkillModal"
                 :saving="savingSkill"
                 :form="skillForm"
-                :criteria-items="criteriaItems"
-                :criteria-text-input="criteriaTextInput"
-                :add-criteria-from-input="addCriteriaFromInput"
-                :remove-criteria-at="removeCriteriaAt"
-                :update-criteria-at="updateCriteriaAt"
+                :pdp-title="selectedPdp?.title"
+                :taken-names="skillNamesTaken"
                 @save="onSkillModalSave"
-                @update:criteria-text-input="(val) => (criteriaTextInput = val)"
             />
 
             <!-- Criterion Progress Modal -->

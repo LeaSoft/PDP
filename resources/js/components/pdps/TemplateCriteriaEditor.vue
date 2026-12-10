@@ -7,6 +7,10 @@ import { Link2, Plus, X } from 'lucide-vue-next';
 import { nextTick, ref } from 'vue';
 
 const list = defineModel<EditorCriterion[]>({ required: true });
+const props = defineProps<{
+    /** Asked before a criterion is removed (e.g. it has progress entries); false keeps it */
+    beforeRemove?: (i: number) => boolean | Promise<boolean>;
+}>();
 const root = ref<HTMLDivElement | null>(null);
 
 async function focusLast(selector: string) {
@@ -19,8 +23,12 @@ function addCriterion() {
     list.value.push({ text: '', links: [] });
     focusLast('[data-crit-text]');
 }
-function removeCriterion(i: number) {
-    list.value.splice(i, 1);
+async function removeCriterion(i: number) {
+    const item = list.value[i];
+    if (props.beforeRemove && !(await props.beforeRemove(i))) return;
+    // The list may have changed while the question was open
+    const at = list.value.indexOf(item);
+    if (at >= 0) list.value.splice(at, 1);
 }
 async function addLink(i: number) {
     list.value[i].links.push({ title: '', url: '' });
