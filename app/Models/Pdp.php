@@ -78,4 +78,10 @@ class Pdp extends Model
         if ($this->user_id === $user->getAuthIdentifier()) return true;
         return $this->curators()->where('user_id', $user->getAuthIdentifier())->exists();
     }
+
+    protected static function booted(): void
+    {
+        // Files of its progress entries leave the disk with it (rows go by cascade)
+        \App\Support\ProgressFiles::bind(self::class, 'pdp');
+    }
 }

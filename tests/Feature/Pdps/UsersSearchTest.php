@@ -61,8 +61,9 @@ class UsersSearchTest extends TestCase
 
     public function test_include_me_puts_you_first(): void
     {
-        $me = User::factory()->create(['name' => 'Zoe', 'pro_level_key' => 'middle']);
-        User::factory()->create(['name' => 'Anna']);
+        // Fixed emails: a random one like "hannah.x@example.org" would match "ann" too
+        $me = User::factory()->create(['name' => 'Zoe', 'email' => 'zoe@leasoft.org', 'pro_level_key' => 'middle']);
+        User::factory()->create(['name' => 'Anna', 'email' => 'anna@leasoft.org']);
 
         $this->actingAs($me)->getJson('/users.search.json?include_me=1')
             ->assertJsonPath('0.id', $me->id)

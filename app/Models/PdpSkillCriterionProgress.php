@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PdpSkillCriterionProgress extends Model
 {
@@ -30,5 +31,17 @@ class PdpSkillCriterionProgress extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Images and files attached to the entry */
+    public function files(): HasMany
+    {
+        return $this->hasMany(PdpProgressFile::class, 'progress_id')->orderBy('id');
+    }
+
+    protected static function booted(): void
+    {
+        // Its files leave the disk with it (query-builder deletes call ProgressFiles themselves)
+        \App\Support\ProgressFiles::bind(self::class, 'entry');
     }
 }

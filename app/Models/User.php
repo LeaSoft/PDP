@@ -66,4 +66,10 @@ class User extends Authenticatable
     {
         return (bool) ($this->super_admin ?? false);
     }
+
+    protected static function booted(): void
+    {
+        // Files of its progress entries leave the disk with it (rows go by cascade)
+        \App\Support\ProgressFiles::bind(self::class, 'user');
+    }
 }

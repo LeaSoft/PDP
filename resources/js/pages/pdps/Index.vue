@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import HelpTip from '@/components/common/HelpTip.vue';
 import AnnexTab from '@/components/pdps/AnnexTab.vue';
+import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
+import EntryFiles from '@/components/pdps/EntryFiles.vue';
+import FileDropzone from '@/components/pdps/FileDropzone.vue';
 import ManageTab from '@/components/pdps/ManageTab.vue';
 import PdpFormModal from '@/components/pdps/modals/PdpFormModal.vue';
 import SkillFormModal from '@/components/pdps/modals/SkillFormModal.vue';
@@ -12,13 +15,30 @@ import { notifyError, notifySuccess } from '@/composables/useNotify';
 import { getJsPdfCtor } from '@/composables/usePdfExport';
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { parseCriteriaItems } from '@/utils/criteria';
+import { parseCriteriaItems, type CriterionLink } from '@/utils/criteria';
 import { formatKyivDateTime } from '@/utils/date';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
+import {
+    deleteEntryFile,
+    FILE_ACCEPT,
+    fileProblem,
+    FILES_PER_ENTRY,
+    uploadEntryFile,
+    type ProgressFile,
+} from '@/utils/progressFiles';
 import { Head, router, usePage } from '@inertiajs/vue3';
-import { Check, Download, Lock, Pencil } from 'lucide-vue-next';
+import {
+    Check,
+    Download,
+    ImageIcon,
+    Lock,
+    Pencil,
+    Plus,
+    Trash2,
+    X,
+} from 'lucide-vue-next';
 import { computed, onMounted, reactive, ref, watch, type Ref } from 'vue';
 
 // Types
@@ -401,16 +421,28 @@ const progressState = reactive<{
     pdp_id: number;
     skill_id: number;
     index: number;
+    /** Name of the skill and links of the criterion, shown at the top */
+    skill: string;
+    links: CriterionLink[];
     text: string;
     entries: Array<{
         id: number;
         note: string;
         approved?: boolean;
+        status?: 'pending' | 'approved' | 'rejected';
         created_at: string;
         curator_comment?: string | null;
         user?: { id: number; name: string; email: string };
+        files?: ProgressFile[];
     }>;
     newNote: string;
+    /** Files picked for the new entry: uploaded once the entry is added */
+    newFiles: File[];
+    /** Adding a new entry: creating it, then uploading its files */
+    adding: '' | 'entry' | 'files';
+    /** Entry getting files from "Add images or files" */
+    uploadingFor: number | null;
+    removingFileId: number | null;
     loading: boolean;
     editingCommentId: number | null;
     commentDrafts: Record<number, string>;
@@ -420,9 +452,15 @@ const progressState = reactive<{
     pdp_id: 0,
     skill_id: 0,
     index: 0,
+    skill: '',
+    links: [],
     text: '',
     entries: [],
     newNote: '',
+    newFiles: [],
+    adding: '',
+    uploadingFor: null,
+    removingFileId: null,
     loading: false,
     editingCommentId: null,
     commentDrafts: {},
@@ -441,15 +479,28 @@ function closeProgressModal() {
 
 useEscapableModal(showProgressModal, closeProgressModal);
 
+// Each opening of the window: work started in an earlier one doesn't touch it
+let progressOpenSeq = 0;
+function resetProgressWork() {
+    progressOpenSeq++;
+    progressState.adding = '';
+    progressState.uploadingFor = null;
+    progressState.removingFileId = null;
+}
+
 async function openProgressModal(s: PdpSkill, index: number) {
+    resetProgressWork();
     const items = parseCriteriaItems(s.criteria);
     const current = items[index];
     progressState.pdp_id = s.pdp_id;
     progressState.skill_id = s.id;
     progressState.index = index;
+    progressState.skill = s.skill;
+    progressState.links = current?.links ?? [];
     progressState.text = current?.text || '';
     progressState.entries = [];
     progressState.newNote = '';
+    progressState.newFiles = [];
     showProgressModal.value = true;
     await loadProgressEntries();
 
@@ -481,12 +532,21 @@ async function openProgressModalFromAnnex(
     criterionText: string,
 ) {
     if (!selectedPdp.value) return;
+    // Same window as from the skills table: skill name and criterion links too
+    const s = skills.value.find((x) => x.id === skillId);
+    if (s) return openProgressModal(s, criterionIndex);
+    resetProgressWork();
     progressState.pdp_id = selectedPdp.value.id;
     progressState.skill_id = skillId;
     progressState.index = criterionIndex;
+    progressState.skill =
+        annex.value?.skills?.find((x: { id: number }) => x.id === skillId)
+            ?.skill ?? '';
+    progressState.links = [];
     progressState.text = criterionText;
     progressState.entries = [];
     progressState.newNote = '';
+    progressState.newFiles = [];
     showProgressModal.value = true;
     await loadProgressEntries();
 }
@@ -521,24 +581,123 @@ async function loadProgressEntries() {
 
 async function addProgressNote() {
     const note = progressState.newNote.trim();
-    if (!note) return;
+    if (!note || progressState.adding) return;
+    const { pdp_id, skill_id, index } = progressState;
+    const seq = progressOpenSeq;
+    // Still this window (the user may close it and open another criterion meanwhile)
+    const here = () => seq === progressOpenSeq;
+    progressState.adding = 'entry';
     try {
-        await http(
-            `/pdps/${progressState.pdp_id}/skills/${progressState.skill_id}/criteria/${progressState.index}/progress.json`,
-            {
-                method: 'POST',
-                body: JSON.stringify({ note }),
-            },
+        let entry: { id: number };
+        try {
+            entry = await http(
+                `/pdps/${pdp_id}/skills/${skill_id}/criteria/${index}/progress.json`,
+                { method: 'POST', body: JSON.stringify({ note }) },
+            );
+        } catch (e: any) {
+            notifyError(
+                'Failed to add progress entry: ' + (e?.message || 'Error'),
+            );
+            return;
+        }
+        // The entry is saved; its files follow one by one (the list stays shown meanwhile)
+        const files = [...progressState.newFiles];
+        if (here()) progressState.adding = 'files';
+        const failed = await uploadFiles(
+            pdp_id,
+            skill_id,
+            index,
+            entry.id,
+            files,
         );
+        if (failed.length)
+            notifyError(
+                `The entry is added, but some files were not: ${failed.join('; ')}. Use “Add images or files” on the entry to try again.`,
+            );
+        else notifySuccess('Entry added · it waits for the mentor’s approval');
+        if (!here()) return;
         progressState.newNote = '';
+        progressState.newFiles = [];
         await loadProgressEntries();
-    } catch (e: any) {
-        notifyError('Failed to add progress entry: ' + (e?.message || 'Error'));
+    } finally {
+        if (here()) progressState.adding = '';
     }
 }
 
+/** Uploads files to an entry one by one; returns "name: reason" of those that failed */
+async function uploadFiles(
+    pdpId: number,
+    skillId: number,
+    index: number,
+    entryId: number,
+    files: File[],
+): Promise<string[]> {
+    const failed: string[] = [];
+    for (const f of files) {
+        try {
+            await uploadEntryFile(pdpId, skillId, index, entryId, f);
+        } catch (e: any) {
+            failed.push(`${f.name}: ${e?.message || 'Error'}`);
+        }
+    }
+    return failed;
+}
+
+// "Add images or files" on an entry that is not approved yet
+async function addFilesToEntry(entryId: number, list: FileList | null) {
+    const picked = Array.from(list ?? []);
+    if (!picked.length || progressState.uploadingFor) return;
+    const problems = picked.map(fileProblem).filter(Boolean);
+    let ok = picked.filter((f) => !fileProblem(f));
+    // Only as many as the entry still has room for, reported once
+    const has =
+        progressState.entries.find((x) => x.id === entryId)?.files?.length ?? 0;
+    const room = Math.max(0, FILES_PER_ENTRY - has);
+    if (ok.length > room) {
+        problems.push(
+            `An entry can have up to ${FILES_PER_ENTRY} files: ${ok.length - room} not added`,
+        );
+        ok = ok.slice(0, room);
+    }
+    const seq = progressOpenSeq;
+    const { pdp_id, skill_id, index } = progressState;
+    progressState.uploadingFor = entryId;
+    try {
+        const failed = await uploadFiles(pdp_id, skill_id, index, entryId, ok);
+        const all = [...problems, ...failed];
+        if (all.length) notifyError(all.join('. '));
+        if (seq === progressOpenSeq) await loadProgressEntries();
+    } finally {
+        if (seq === progressOpenSeq) progressState.uploadingFor = null;
+    }
+}
+
+async function removeEntryFile(f: ProgressFile) {
+    const ok = await confirmDialog(`Remove “${f.name}” from the entry?`, {
+        title: 'Remove file?',
+        confirmLabel: 'Remove',
+        danger: true,
+    });
+    if (!ok) return;
+    progressState.removingFileId = f.id;
+    try {
+        await deleteEntryFile(f.id);
+        await loadProgressEntries();
+    } catch (e: any) {
+        notifyError('Couldn’t remove the file: ' + (e?.message || 'Error'));
+    } finally {
+        progressState.removingFileId = null;
+    }
+}
+
+// Mentors of the open PDP (the owner sees them): entries need one to be approved
+const progressHasMentor = computed(() => curators.value.length > 0);
+
 async function deleteProgressEntry(id: number) {
-    const ok = await confirmDialog('Delete this progress entry?');
+    const ok = await confirmDialog(
+        'The entry and its files will be deleted. This action can’t be undone.',
+        { title: 'Delete entry?', confirmLabel: 'Delete', danger: true },
+    );
     if (!ok) return;
     try {
         await http(
@@ -922,6 +1081,15 @@ async function buildAnnexPdf(JsPDFCtor: any, data: any) {
                 const author = e.user?.name ? ` · ${e.user.name}` : '';
                 addText(`${when}${author}`, 10, false, 2);
                 if (e.note) addText(String(e.note), 11, false, 6);
+                // Files are in the app; the annex names them
+                const files = Array.isArray(e.files) ? e.files : [];
+                if (files.length)
+                    addText(
+                        `Files: ${files.map((f: { name: string }) => f.name).join(', ')}`,
+                        10,
+                        false,
+                        6,
+                    );
             }
         }
         if (!anyEntries) addText('No approved entries.', 12, false, 6);
@@ -1986,271 +2154,413 @@ async function refreshUnseen() {
                 @save="onSkillModalSave"
             />
 
-            <!-- Criterion Progress Modal -->
+            <!-- Criterion Progress Modal: skill, criterion with its links, entries with
+                 their files and status; the owner adds an entry with images and files -->
             <div
                 v-if="showProgressModal"
                 class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
             >
                 <div
-                    class="w-full max-w-lg rounded-xl border border-border bg-background p-4 shadow-xl"
+                    class="flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col rounded-xl border border-border bg-background shadow-xl"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="progress-title"
+                    data-test="progress-modal"
                 >
-                    <div class="mb-3 flex items-center justify-between">
-                        <h3 class="text-base font-semibold">Progress</h3>
+                    <div
+                        class="flex items-center justify-between px-6 pt-5 pb-3"
+                    >
+                        <h2 id="progress-title" class="text-lg font-semibold">
+                            Progress entries
+                        </h2>
                         <button
-                            class="rounded p-1 text-muted-foreground hover:bg-muted"
+                            type="button"
+                            class="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                            aria-label="Close"
                             @click="closeProgressModal"
                         >
-                            ✕
+                            <X class="size-4" />
                         </button>
                     </div>
 
-                    <div class="space-y-3">
-                        <div>
-                            <label class="mb-1 block text-xs font-medium"
-                                >Criterion</label
-                            >
-                            <div class="rounded-md border px-3 py-2 text-sm">
-                                {{ progressState.text }}
+                    <div
+                        class="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4"
+                    >
+                        <div v-if="progressState.skill">
+                            <div class="mb-1 text-sm font-semibold">Skill</div>
+                            <div class="text-sm" data-test="progress-skill">
+                                {{ progressState.skill }}
                             </div>
                         </div>
 
                         <div>
-                            <label class="mb-1 block text-xs font-medium"
-                                >Progress entries</label
-                            >
+                            <div class="mb-1 text-sm font-semibold">
+                                Criterion
+                            </div>
+                            <div class="rounded-md bg-muted px-3 py-2 text-sm">
+                                {{ progressState.text }}
+                                <CriterionLinkChips
+                                    :links="progressState.links"
+                                />
+                            </div>
+                        </div>
+
+                        <div>
                             <div
-                                class="max-h-64 divide-y overflow-auto rounded-md border"
+                                class="mb-1 flex items-center gap-2 text-sm font-semibold"
                             >
-                                <div
-                                    v-if="progressState.loading"
-                                    class="p-3 text-xs text-muted-foreground"
+                                Entries
+                                <span
+                                    class="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums"
+                                    >{{
+                                        progressState.loading
+                                            ? '…'
+                                            : progressState.entries.length
+                                    }}</span
                                 >
-                                    Loading…
-                                </div>
-                                <template v-else>
+                            </div>
+                            <p
+                                v-if="progressState.loading"
+                                class="text-sm text-muted-foreground"
+                            >
+                                Loading…
+                            </p>
+                            <p
+                                v-else-if="!progressState.entries.length"
+                                class="text-sm text-muted-foreground"
+                            >
+                                No entries yet.
+                            </p>
+                            <ul v-else class="space-y-3">
+                                <li
+                                    v-for="e in progressState.entries"
+                                    :key="e.id"
+                                    class="border-l-2 py-1 pl-3"
+                                    :class="{
+                                        'border-amber-400':
+                                            e.status === 'pending',
+                                        'border-emerald-500':
+                                            e.status === 'approved',
+                                        'border-red-400':
+                                            e.status === 'rejected',
+                                    }"
+                                    data-test="progress-entry"
+                                >
+                                    <div
+                                        class="flex items-start justify-between gap-2"
+                                    >
+                                        <div
+                                            class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+                                        >
+                                            <span
+                                                >{{
+                                                    e.user?.name ||
+                                                    'Deleted user'
+                                                }}
+                                                ·
+                                                {{
+                                                    formatKyivDateTime(
+                                                        e.created_at,
+                                                    )
+                                                }}</span
+                                            >
+                                            <span
+                                                class="inline-flex items-center rounded-md px-1.5 py-px text-[11px] font-medium"
+                                                :class="{
+                                                    'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300':
+                                                        e.status === 'approved',
+                                                    'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300':
+                                                        e.status === 'pending',
+                                                    'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300':
+                                                        e.status === 'rejected',
+                                                }"
+                                                >{{
+                                                    e.status === 'approved'
+                                                        ? 'Approved'
+                                                        : e.status ===
+                                                            'rejected'
+                                                          ? 'Returned'
+                                                          : 'Waiting for approval'
+                                                }}</span
+                                            >
+                                        </div>
+                                        <div
+                                            class="flex shrink-0 items-center gap-1"
+                                        >
+                                            <button
+                                                v-if="
+                                                    e.status === 'pending' &&
+                                                    canReviewEntries
+                                                "
+                                                class="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                                                title="Approve: the entry goes to the annex and the criterion is marked as done"
+                                                data-test="entry-approve"
+                                                @click="
+                                                    approveProgressEntry(e.id)
+                                                "
+                                            >
+                                                ✓ Approve
+                                            </button>
+                                            <button
+                                                v-if="
+                                                    e.status === 'pending' &&
+                                                    canReviewEntries
+                                                "
+                                                class="rounded-md border border-amber-400 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 dark:border-amber-600 dark:text-amber-200 dark:hover:bg-amber-950/40"
+                                                title="Return the entry to the owner with a comment on what to change"
+                                                data-test="entry-return"
+                                                @click="editCommentFor(e.id)"
+                                            >
+                                                ↩ Return
+                                            </button>
+                                            <button
+                                                v-if="
+                                                    e.status === 'rejected' &&
+                                                    canWriteEntries
+                                                "
+                                                class="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                                aria-label="Edit entry"
+                                                title="Edit entry"
+                                                @click="editNoteFor(e.id)"
+                                            >
+                                                <Pencil class="size-3.5" />
+                                            </button>
+                                            <button
+                                                v-if="canWriteEntries"
+                                                class="grid size-7 place-items-center rounded-md text-destructive hover:bg-destructive/10"
+                                                aria-label="Delete entry"
+                                                title="Delete entry"
+                                                data-test="entry-delete"
+                                                @click="
+                                                    deleteProgressEntry(e.id)
+                                                "
+                                            >
+                                                <Trash2 class="size-4" />
+                                            </button>
+                                        </div>
+                                    </div>
                                     <div
                                         v-if="
-                                            progressState.entries.length === 0
+                                            progressState.editingNoteId ===
+                                                e.id && canWriteEntries
                                         "
-                                        class="p-3 text-xs text-muted-foreground"
+                                        class="mt-2"
                                     >
-                                        No entries yet.
+                                        <textarea
+                                            v-model="
+                                                progressState.noteDrafts[e.id]
+                                            "
+                                            rows="3"
+                                            class="w-full rounded-md border bg-transparent px-2 py-1 text-sm"
+                                            aria-label="Your entry"
+                                            placeholder="Update your entry"
+                                        ></textarea>
+                                        <div
+                                            class="mt-1 flex justify-end gap-1"
+                                        >
+                                            <button
+                                                class="rounded-md border px-2.5 py-1 text-xs hover:bg-muted"
+                                                @click="cancelEditNote"
+                                            >
+                                                Cancel
+                                            </button>
+                                            <button
+                                                class="rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground hover:opacity-90"
+                                                @click="saveOwnerNote(e.id)"
+                                            >
+                                                Save
+                                            </button>
+                                        </div>
                                     </div>
                                     <div
-                                        v-for="e in progressState.entries"
-                                        :key="e.id"
-                                        class="p-3 text-sm"
+                                        v-else
+                                        class="mt-0.5 text-sm whitespace-pre-line"
                                     >
-                                        <div
-                                            class="mb-1 flex items-center justify-between text-[11px] text-muted-foreground"
-                                        >
-                                            <div
-                                                class="flex items-center gap-2"
-                                            >
-                                                <span
-                                                    >{{
-                                                        e.user?.name ||
-                                                        'Deleted user'
-                                                    }}
-                                                    ·
-                                                    {{
-                                                        formatKyivDateTime(
-                                                            e.created_at,
-                                                        )
-                                                    }}</span
-                                                >
-                                                <span
-                                                    class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px]"
-                                                    :class="{
-                                                        'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300':
-                                                            e.status ===
-                                                            'approved',
-                                                        'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300':
-                                                            e.status ===
-                                                            'pending',
-                                                        'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300':
-                                                            e.status ===
-                                                            'rejected',
-                                                    }"
-                                                    >{{
-                                                        e.status === 'approved'
-                                                            ? 'Approved'
-                                                            : e.status ===
-                                                                'rejected'
-                                                              ? 'Returned'
-                                                              : 'Pending'
-                                                    }}</span
-                                                >
-                                            </div>
-                                            <div
-                                                class="flex items-center gap-1"
-                                            >
-                                                <button
-                                                    v-if="
-                                                        e.status ===
-                                                            'pending' &&
-                                                        canReviewEntries
-                                                    "
-                                                    class="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                                                    title="Approve: the entry goes to the annex and the criterion is marked as done"
-                                                    data-test="entry-approve"
-                                                    @click="
-                                                        approveProgressEntry(
-                                                            e.id,
-                                                        )
-                                                    "
-                                                >
-                                                    ✓ Approve
-                                                </button>
-                                                <button
-                                                    v-if="
-                                                        e.status ===
-                                                            'pending' &&
-                                                        canReviewEntries
-                                                    "
-                                                    class="rounded-md border border-amber-400 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 dark:border-amber-600 dark:text-amber-200 dark:hover:bg-amber-950/40"
-                                                    title="Return the entry to the owner with a comment on what to change"
-                                                    data-test="entry-return"
-                                                    @click="
-                                                        editCommentFor(e.id)
-                                                    "
-                                                >
-                                                    ↩ Return
-                                                </button>
-                                                <button
-                                                    v-if="
-                                                        e.status ===
-                                                            'rejected' &&
-                                                        canWriteEntries
-                                                    "
-                                                    class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
-                                                    @click="editNoteFor(e.id)"
-                                                >
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    v-if="canWriteEntries"
-                                                    class="rounded border px-2 py-0.5 text-[10px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                                                    @click="
-                                                        deleteProgressEntry(
-                                                            e.id,
-                                                        )
-                                                    "
-                                                >
-                                                    Delete
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <div
-                                            v-if="
-                                                progressState.editingNoteId ===
-                                                    e.id && canWriteEntries
+                                        {{ e.note }}
+                                    </div>
+
+                                    <EntryFiles
+                                        :files="e.files ?? []"
+                                        :can-remove="
+                                            canWriteEntries &&
+                                            e.status !== 'approved'
+                                        "
+                                        :removing-id="
+                                            progressState.removingFileId
+                                        "
+                                        @remove="removeEntryFile"
+                                    />
+                                    <label
+                                        v-if="
+                                            canWriteEntries &&
+                                            e.status !== 'approved'
+                                        "
+                                        class="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-primary hover:underline has-[:disabled]:cursor-wait has-[:disabled]:opacity-60"
+                                        data-test="entry-add-files"
+                                    >
+                                        <ImageIcon
+                                            class="size-4"
+                                            aria-hidden="true"
+                                        />
+                                        {{
+                                            progressState.uploadingFor === e.id
+                                                ? 'Uploading…'
+                                                : 'Add images or files'
+                                        }}
+                                        <input
+                                            type="file"
+                                            multiple
+                                            class="sr-only"
+                                            :accept="FILE_ACCEPT"
+                                            :disabled="
+                                                progressState.uploadingFor !==
+                                                null
                                             "
-                                            class="mt-2"
-                                        >
-                                            <textarea
-                                                v-model="
-                                                    progressState.noteDrafts[
-                                                        e.id
-                                                    ]
-                                                "
-                                                rows="3"
-                                                class="w-full rounded-md border bg-transparent px-2 py-1 text-xs"
-                                                placeholder="Update your entry"
-                                            ></textarea>
-                                            <div
-                                                class="mt-1 flex justify-end gap-1"
-                                            >
-                                                <button
-                                                    class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
-                                                    @click="saveOwnerNote(e.id)"
-                                                >
-                                                    Save
-                                                </button>
-                                                <button
-                                                    class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
-                                                    @click="cancelEditNote"
-                                                >
-                                                    Cancel
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <div v-else class="whitespace-pre-line">
-                                            {{ e.note }}
-                                        </div>
-                                        <div
-                                            v-if="
-                                                progressState.editingCommentId ===
-                                                    e.id && canReviewEntries
+                                            @change="
+                                                addFilesToEntry(
+                                                    e.id,
+                                                    (
+                                                        $event.target as HTMLInputElement
+                                                    ).files,
+                                                );
+                                                (
+                                                    $event.target as HTMLInputElement
+                                                ).value = '';
                                             "
-                                            class="mt-2"
-                                        >
-                                            <textarea
-                                                v-model="
-                                                    progressState.commentDrafts[
-                                                        e.id
-                                                    ]
-                                                "
-                                                rows="2"
-                                                class="w-full rounded-md border bg-transparent px-2 py-1 text-xs"
-                                                placeholder="What should be changed? The owner sees this next to the entry and can edit and resubmit it."
-                                            ></textarea>
-                                            <div
-                                                class="mt-1 flex justify-end gap-1"
-                                            >
-                                                <button
-                                                    class="rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
-                                                    @click="
-                                                        saveCuratorComment(e.id)
-                                                    "
-                                                >
-                                                    Return to the owner
-                                                </button>
-                                                <button
-                                                    class="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
-                                                    @click="cancelEditComment"
-                                                >
-                                                    Cancel
-                                                </button>
-                                            </div>
-                                        </div>
+                                        />
+                                    </label>
+
+                                    <div
+                                        v-if="
+                                            progressState.editingCommentId ===
+                                                e.id && canReviewEntries
+                                        "
+                                        class="mt-2"
+                                    >
+                                        <textarea
+                                            v-model="
+                                                progressState.commentDrafts[
+                                                    e.id
+                                                ]
+                                            "
+                                            rows="2"
+                                            class="w-full rounded-md border bg-transparent px-2 py-1 text-sm"
+                                            aria-label="What should be changed"
+                                            placeholder="What should be changed? The owner sees this next to the entry and can edit and resubmit it."
+                                        ></textarea>
                                         <div
-                                            v-else-if="e.curator_comment"
-                                            class="mt-2 rounded-md bg-muted/50 px-2 py-1 text-xs"
+                                            class="mt-1 flex justify-end gap-1"
                                         >
-                                            <div
-                                                class="mb-0.5 text-[10px] text-muted-foreground"
+                                            <button
+                                                class="rounded-md border px-2.5 py-1 text-xs hover:bg-muted"
+                                                @click="cancelEditComment"
                                             >
-                                                Mentor comment
-                                            </div>
-                                            <div class="whitespace-pre-line">
-                                                {{ e.curator_comment }}
-                                            </div>
+                                                Cancel
+                                            </button>
+                                            <button
+                                                class="rounded-md bg-amber-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
+                                                @click="
+                                                    saveCuratorComment(e.id)
+                                                "
+                                            >
+                                                Return to the owner
+                                            </button>
                                         </div>
                                     </div>
-                                </template>
-                            </div>
+                                    <div
+                                        v-else-if="e.curator_comment"
+                                        class="mt-2 rounded-md bg-muted/50 px-2 py-1 text-xs"
+                                    >
+                                        <div
+                                            class="mb-0.5 text-[10px] text-muted-foreground"
+                                        >
+                                            Mentor comment
+                                        </div>
+                                        <div class="whitespace-pre-line">
+                                            {{ e.curator_comment }}
+                                        </div>
+                                    </div>
+                                </li>
+                            </ul>
                         </div>
 
-                        <div v-if="canWriteEntries">
-                            <label class="mb-1 block text-xs font-medium"
-                                >New entry</label
-                            >
-                            <textarea
-                                v-model="progressState.newNote"
-                                rows="3"
-                                class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
-                                placeholder="Describe what was done / intermediate result"
-                            ></textarea>
-                            <div class="mt-2 flex justify-end">
-                                <button
-                                    class="rounded bg-primary px-3 py-2 text-sm text-primary-foreground hover:opacity-90"
-                                    @click="addProgressNote"
+                        <template v-if="canWriteEntries">
+                            <div>
+                                <label
+                                    for="progress-new-entry"
+                                    class="mb-1 block text-sm font-semibold"
+                                    >New entry</label
                                 >
-                                    Add entry
-                                </button>
+                                <textarea
+                                    id="progress-new-entry"
+                                    v-model="progressState.newNote"
+                                    rows="3"
+                                    class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
+                                    placeholder="Describe what was done / intermediate result"
+                                    :disabled="!!progressState.adding"
+                                    data-test="progress-new-note"
+                                ></textarea>
                             </div>
-                        </div>
+                            <div>
+                                <div class="mb-1 text-sm font-semibold">
+                                    Images and files
+                                    <span
+                                        class="font-normal text-muted-foreground"
+                                        >(optional)</span
+                                    >
+                                </div>
+                                <FileDropzone
+                                    v-model="progressState.newFiles"
+                                    :disabled="!!progressState.adding"
+                                    @problem="notifyError"
+                                />
+                            </div>
+                            <p
+                                class="text-xs text-muted-foreground"
+                                data-test="progress-hint"
+                            >
+                                {{
+                                    progressHasMentor
+                                        ? 'The entry and its files go to the mentor for approval. Approved entries appear in the annex.'
+                                        : 'Assign a mentor to get entries approved for the annex.'
+                                }}
+                            </p>
+                        </template>
+                    </div>
+
+                    <div class="flex justify-end gap-2 border-t px-6 py-4">
+                        <button
+                            type="button"
+                            class="rounded-md border px-4 py-2 text-sm hover:bg-muted"
+                            @click="closeProgressModal"
+                        >
+                            Close
+                        </button>
+                        <button
+                            v-if="canWriteEntries"
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                            :disabled="
+                                !!progressState.adding ||
+                                !progressState.newNote.trim()
+                            "
+                            :title="
+                                progressState.newNote.trim()
+                                    ? undefined
+                                    : 'Describe what was done first'
+                            "
+                            data-test="progress-add"
+                            @click="addProgressNote"
+                        >
+                            <Plus class="size-4" aria-hidden="true" />
+                            {{
+                                progressState.adding === 'files'
+                                    ? 'Uploading…'
+                                    : progressState.adding
+                                      ? 'Adding…'
+                                      : 'Add Entry'
+                            }}
+                        </button>
                     </div>
                 </div>
             </div>
