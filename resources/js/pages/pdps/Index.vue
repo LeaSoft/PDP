@@ -51,6 +51,8 @@ export type PdpSkill = {
     skill: string;
     description?: string;
     why?: string | null;
+    /** Why is it blocked? (status Blocked) */
+    blocked_reason?: string | null;
     criteria?: string;
     pending?: Record<string, number>;
     entries?: Record<string, number>;
@@ -1264,12 +1266,14 @@ async function deletePdp(id: number) {
 function openCreateSkill() {
     if (!selectedPdpId.value) return;
     editingSkillId.value = null;
+    skillModalFocus.value = null;
     Object.assign(skillForm, {
         id: 0,
         pdp_id: selectedPdpId.value,
         skill: '',
         description: '',
         why: '',
+        blocked_reason: '',
         criteria: '',
         entries: {},
         priority: 'Medium',
@@ -1281,10 +1285,13 @@ function openCreateSkill() {
 
 // Criteria the Edit Skill form opened with: the server refuses the save if they changed since
 let skillCriteriaOnOpen = '';
-function openEditSkill(s: PdpSkill) {
+// Field to focus when the Skill window opens (the ETA chip opens it on the date)
+const skillModalFocus = ref<'eta' | null>(null);
+function openEditSkill(s: PdpSkill, focus?: 'eta') {
     editingSkillId.value = s.id;
     skillCriteriaOnOpen = s.criteria ?? '';
-    Object.assign(skillForm, { ...s });
+    skillModalFocus.value = focus ?? null;
+    Object.assign(skillForm, { ...s, blocked_reason: s.blocked_reason ?? '' });
     showSkillModal.value = true;
 }
 
@@ -1299,6 +1306,10 @@ async function saveSkill() {
         skill: skillForm.skill,
         description: skillForm.description,
         why: skillForm.why ?? '',
+        blocked_reason:
+            skillForm.status === 'Blocked'
+                ? (skillForm.blocked_reason ?? '')
+                : '',
         criteria: skillForm.criteria,
         ...(editingSkillId.value ? { criteria_base: skillCriteriaOnOpen } : {}),
         priority: skillForm.priority,
@@ -2017,6 +2028,7 @@ async function refreshUnseen() {
                 :form="skillForm"
                 :pdp-title="selectedPdp?.title"
                 :taken-names="skillNamesTaken"
+                :focus="skillModalFocus"
                 @save="onSkillModalSave"
             />
 

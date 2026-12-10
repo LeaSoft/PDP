@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Pdp;
 use App\Models\PdpSkill;
 use App\Models\PdpTemplate;
+use App\Support\BlockedStatus;
 use App\Support\CriterionLinks;
 
 class PdpTemplateSyncService
@@ -164,7 +165,7 @@ class PdpTemplateSyncService
                         'criteria' => $s['criteria'] ?? null,
                         'priority' => (string)($s['priority'] ?? 'Medium'),
                         'eta' => $s['eta'] ?? null,
-                        'status' => (string)($s['status'] ?? 'Planned'),
+                        ...BlockedStatus::normalize($s['status'] ?? null),
                         'order_column' => $templateOrder[$key] ?? ($pdp->skills()->max('order_column') + 1),
                         'template_skill_key' => $key,
                         'is_manual_override' => false,

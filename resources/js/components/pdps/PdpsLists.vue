@@ -14,6 +14,8 @@ export type Pdp = {
     priority: 'Low' | 'Medium' | 'High';
     eta?: string;
     status: 'Planned' | 'In Progress' | 'Done' | 'Blocked';
+    /** Why is it blocked? (status Blocked) */
+    blocked_reason?: string | null;
     skills_count?: number;
     user?: { id: number; name?: string; email: string };
     is_draft?: boolean;
@@ -355,6 +357,16 @@ function statusBadge(status: string) {
                                     >· ETA: {{ p.eta }}</span
                                 >
                             </div>
+                            <p
+                                v-if="
+                                    p.status === 'Blocked' && p.blocked_reason
+                                "
+                                class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
+                                :title="p.blocked_reason"
+                                data-test="pdp-card-blocked-reason"
+                            >
+                                Blocked: {{ p.blocked_reason }}
+                            </p>
                         </div>
                         <div class="flex shrink-0 flex-col items-end gap-2">
                             <span
@@ -451,6 +463,16 @@ function statusBadge(status: string) {
                                     >· ETA: {{ p.eta }}</span
                                 >
                             </div>
+                            <p
+                                v-if="
+                                    p.status === 'Blocked' && p.blocked_reason
+                                "
+                                class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
+                                :title="p.blocked_reason"
+                                data-test="pdp-card-blocked-reason"
+                            >
+                                Blocked: {{ p.blocked_reason }}
+                            </p>
                             <div
                                 v-if="p.user"
                                 class="mt-1 text-[11px] text-muted-foreground"

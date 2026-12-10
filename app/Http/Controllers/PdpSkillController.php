@@ -89,6 +89,7 @@ class PdpSkillController extends Controller
             'priority' => ['required','in:Low,Medium,High'],
             'eta' => ['nullable','string','max:255'],
             'status' => ['required','in:Planned,In Progress,Done,Blocked'],
+            'blocked_reason' => ['nullable','string','max:500'],
             'order_column' => ['nullable','integer','min:0'],
         ]);
         $skill = $this->service->createSkill($pdp, $data);
@@ -109,6 +110,7 @@ class PdpSkillController extends Controller
             'priority' => ['sometimes','required','in:Low,Medium,High'],
             'eta' => ['nullable','string','max:255'],
             'status' => ['sometimes','required','in:Planned,In Progress,Done,Blocked'],
+            'blocked_reason' => ['nullable','string','max:500'],
             'order_column' => ['nullable','integer','min:0'],
         ]);
         $base = array_key_exists('criteria_base', $data) ? (string) $data['criteria_base'] : null;

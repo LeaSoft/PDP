@@ -11,6 +11,7 @@ use App\Support\CriterionLinks;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PdpSkillService
 {
@@ -34,7 +35,7 @@ class PdpSkillService
 
     public function createSkill(Pdp $pdp, array $data): PdpSkill
     {
-        $data = $this->cleanSkillData($data);
+        $data = $this->withBlockedReason($this->cleanSkillData($data));
         if (array_key_exists('criteria', $data)) {
             [$data['criteria']] = $this->cleanCriteria($data['criteria']);
             // "Becomes Done when all win criteria are done", from the start too
@@ -77,6 +78,27 @@ class PdpSkillService
     private function templatePart(string $raw): array
     {
         return array_map(fn ($it) => [$it['text'], $it['links'] ?? []], $this->parseCriteriaItems($raw));
+    }
+
+    /**
+     * "Why is it blocked?": needed when the skill becomes Blocked, and a given reason
+     * can't be removed; a skill blocked before reasons existed stays editable (as for
+     * PDPs). Any other status drops the reason. For an edit, $skill is the
+     * stored row read under the lock.
+     */
+    private function withBlockedReason(array $data, ?PdpSkill $skill = null): array
+    {
+        $status = $data['status'] ?? $skill?->status;
+        $reason = array_key_exists('blocked_reason', $data)
+            ? trim((string) $data['blocked_reason'])
+            : trim((string) $skill?->blocked_reason);
+        $hadReason = trim((string) $skill?->blocked_reason) !== '';
+        if ($status === 'Blocked' && $reason === '' && ($skill?->status !== 'Blocked' || $hadReason)) {
+            throw ValidationException::withMessages(['blocked_reason' => 'Describe why it is blocked']);
+        }
+        $data['blocked_reason'] = $status === 'Blocked' && $reason !== '' ? $reason : null;
+
+        return $data;
     }
 
     /** Trimmed name; an empty "Why it matters" is stored as null. */
@@ -166,6 +188,7 @@ class PdpSkillService
         return DB::transaction(function () use ($skill, $data, $criteriaBase) {
             // The stored row, locked: ticks and progress may change meanwhile
             $skill->setRawAttributes(PdpSkill::query()->lockForUpdate()->findOrFail($skill->id)->getAttributes(), true);
+            $data = $this->withBlockedReason($data, $skill);
 
             $map = null;
             if (array_key_exists('criteria', $data)) {
