@@ -1204,6 +1204,9 @@ async function savePdp() {
             savingPdp.value = false;
         }
     }
+    // A draft's mentors went with the PUT: the bar shows them again
+    if (savingDraft && editingId && selectedPdpId.value === editingId)
+        loadCurators(editingId).catch(() => {});
     if (!editingId) {
         const created = written.result;
         if (!isPdpPage.value) {
@@ -1410,51 +1413,6 @@ function searchPickerUsers(v: string) {
     }, 200);
 }
 watch(curatorEmail, (v) => searchPickerUsers(v));
-
-// A list request still in flight was sent before this change: ask again, so the
-// newer answer wins and the change is not undone on screen
-function refetchCuratorsIfLoading() {
-    if (curatorsState.value === 'loading' && selectedPdpId.value)
-        loadCurators(selectedPdpId.value);
-}
-
-async function assignCurator(u: Curator) {
-    if (!selectedPdpId.value) return;
-    try {
-        const res = await http(
-            `/pdps/${selectedPdpId.value}/assign-curator.json`,
-            { method: 'POST', body: JSON.stringify({ email: u.email }) },
-        );
-        if (res?.curator) {
-            const exists = curators.value.some((c) => c.id === res.curator.id);
-            if (!exists) curators.value.push(res.curator as Curator);
-        }
-        refetchCuratorsIfLoading();
-        notifySuccess('Mentor assigned');
-        curatorEmail.value = '';
-    } catch (e: any) {
-        notifyError('Failed to assign mentor: ' + (e?.message || 'Error'));
-    }
-}
-
-async function removeCurator(c: Curator) {
-    if (!selectedPdpId.value) return;
-    {
-        const ok = await confirmDialog(
-            `Remove ${c.name || c.email} from mentors?`,
-        );
-        if (!ok) return;
-    }
-    try {
-        await http(`/pdps/${selectedPdpId.value}/curators/${c.id}.json`, {
-            method: 'DELETE',
-        });
-        curators.value = curators.value.filter((x) => x.id !== c.id);
-        refetchCuratorsIfLoading();
-    } catch (e: any) {
-        notifyError('Failed to remove mentor: ' + (e?.message || 'Error'));
-    }
-}
 
 async function shareToUser(u: Curator) {
     if (!selectedPdpId.value) return;
@@ -1827,14 +1785,8 @@ async function refreshUnseen() {
                         :read-only="isClosed"
                         :hide-share="isDraft"
                         :me-id="me?.id ?? null"
-                        :owner-id="
-                            isDraft
-                                ? (selectedPdp.draft_owner?.id ?? null)
-                                : (me?.id ?? null)
-                        "
-                        @assignCurator="assignCurator"
                         @shareToUser="shareToUser"
-                        @removeCurator="removeCurator"
+                        @editMentors="openEditPdp(selectedPdp as any)"
                         @update:curatorEmail="(val) => (curatorEmail = val)"
                         @open="searchPickerUsers(curatorEmail)"
                     />
