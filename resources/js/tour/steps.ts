@@ -66,9 +66,9 @@ export const TOUR_STEPS: TourStep[] = [
         url: '/pdps/{pdp}',
         target: 'pdp-share',
         title: 'Mentors and sharing',
-        text: 'Assign a mentor: they approve your progress entries. Share PDP sends a copy of this plan to a colleague.',
+        text: 'Your mentors approve your progress entries; add or remove them in Edit PDP. Share PDP sends a copy of this plan to a colleague.',
         fallback:
-            'The owner of a PDP assigns mentors, who approve progress entries, and can share a copy of the plan with a colleague.',
+            'The owner of a PDP chooses mentors in Edit PDP; they approve progress entries. Share PDP sends a copy of the plan to a colleague.',
         needsPdp: true,
     },
     {

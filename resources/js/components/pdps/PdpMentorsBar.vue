@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PersonOption from '@/components/common/PersonOption.vue';
 import { Link } from '@inertiajs/vue3';
-import { Share2, UserPlus, X } from 'lucide-vue-next';
+import { Pencil, Share2 } from 'lucide-vue-next';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 
 type Curator = {
@@ -11,7 +11,8 @@ type Curator = {
     level?: string | null;
 };
 
-// Row above the PDP tabs: "Mentors: <chips>", Assign mentor and Share PDP (owner only).
+// Row above the PDP tabs: "Mentors: <chips>" (read-only: they are changed in Edit PDP)
+// and Share PDP (owner only).
 const props = defineProps<{
     curators: Curator[];
     curatorEmail: string;
@@ -21,17 +22,13 @@ const props = defineProps<{
     readOnly?: boolean;
     /** A draft isn't shared before it is published. */
     hideShare?: boolean;
-    /** You: listed first as "(you)" in "Assign mentor", left out of "Share PDP". */
+    /** You: left out of "Share PDP". */
     meId?: number | null;
-    /** The PDP owner: marked "PDP owner" in "Assign mentor", not selectable. */
-    ownerId?: number | null;
 }>();
 
 // What the open picker lists: sharing with yourself makes no sense
 const options = computed(() =>
-    picker.value === 'share'
-        ? props.userOptions.filter((u) => u.id !== props.meId)
-        : props.userOptions,
+    props.userOptions.filter((u) => u.id !== props.meId),
 );
 // "Create a PDP for them": when the search narrowed Share down to one person, they are
 // pre-filled in "PDP for" on the Create page
@@ -45,24 +42,22 @@ const createForHref = computed(() => {
         ? '/pdps/new?for=' + encodeURIComponent(only.email)
         : '/pdps/new';
 });
-const isMentor = (u: Curator) => props.curators.some((c) => c.id === u.id);
-const isOwner = (u: Curator) => props.ownerId != null && u.id === props.ownerId;
 
 const emit = defineEmits<{
-    (e: 'assignCurator', u: Curator): void;
     (e: 'shareToUser', u: Curator): void;
-    (e: 'removeCurator', c: Curator): void;
+    /** "Change": mentors are added and removed in Edit PDP */
+    (e: 'editMentors'): void;
     (e: 'update:curatorEmail', val: string): void;
     /** A picker opened: load the people list. */
     (e: 'open'): void;
 }>();
 
-// "Assign mentor" / "Share PDP" each open a user search; picking a user runs the action
-const picker = ref<'assign' | 'share' | null>(null);
+// "Share PDP" opens a user search; picking a user shares the copy
+const picker = ref<'share' | null>(null);
 const pickerRef = ref<HTMLElement | null>(null);
 const searchInput = ref<HTMLInputElement | null>(null);
 
-async function openPicker(kind: 'assign' | 'share') {
+async function openPicker(kind: 'share') {
     if (picker.value === kind) {
         picker.value = null;
         return;
@@ -78,21 +73,12 @@ async function openPicker(kind: 'assign' | 'share') {
 // the search is debounced, so right after typing the list is still the old one.
 function pickFirst() {
     if (props.optionsReady === false) return;
-    const first = options.value.find(
-        (u) => picker.value === 'share' || (!isOwner(u) && !isMentor(u)),
-    );
+    const first = options.value[0];
     if (first) pick(first);
 }
 
-// "Assign mentor" stays open to add several; a picked mentor is removed on a second click
 function pick(u: Curator) {
-    if (picker.value === 'assign') {
-        if (isOwner(u)) return;
-        if (isMentor(u)) emit('removeCurator', u);
-        else emit('assignCurator', u);
-        return;
-    }
-    if (picker.value === 'share') emit('shareToUser', u);
+    emit('shareToUser', u);
     picker.value = null;
 }
 
@@ -100,7 +86,7 @@ function pick(u: Curator) {
 function onDocClick(e: MouseEvent) {
     const el = pickerRef.value;
     const target = e.target as Node | null;
-    // The confirm for removing a mentor is not "outside": the picker stays open
+    // A confirm opened from the picker is not "outside": the picker stays open
     if (target instanceof Element && target.closest('[data-confirm-dialog]'))
         return;
     if (el && target && !el.contains(target)) picker.value = null;
@@ -120,20 +106,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
         <span
             v-for="c in props.curators"
             :key="c.id"
-            class="inline-flex items-center gap-1 rounded-[10px] border bg-muted py-0.5 pr-1 pl-2.5 text-[12.5px] font-medium"
+            class="inline-flex items-center gap-1 rounded-[10px] border bg-muted px-2.5 py-0.5 text-[12.5px] font-medium"
             :title="c.email"
+            data-test="mentor-chip"
         >
             {{ c.name || c.email }}
-            <button
-                v-if="!readOnly"
-                type="button"
-                class="grid size-4.5 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground"
-                :aria-label="`Remove mentor ${c.name || c.email}`"
-                title="Remove mentor"
-                @click="emit('removeCurator', c)"
-            >
-                <X class="size-3" />
-            </button>
         </span>
         <span
             v-if="!props.curators.length"
@@ -144,12 +121,13 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
         <template v-if="!readOnly">
             <button
                 type="button"
-                class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[13px] font-medium hover:bg-muted"
-                :aria-expanded="picker === 'assign'"
-                @click="openPicker('assign')"
+                class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-medium text-primary hover:bg-muted"
+                title="Mentors are added and removed in Edit PDP"
+                data-test="edit-mentors"
+                @click="emit('editMentors')"
             >
-                <UserPlus class="size-3.5" />
-                Assign mentor
+                <Pencil class="size-3" aria-hidden="true" />
+                Change
             </button>
             <button
                 v-if="!hideShare"
@@ -169,16 +147,9 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
             class="absolute top-full left-0 z-50 mt-1 w-full rounded-md border bg-background p-2 shadow-md sm:w-[26rem]"
         >
             <div class="mb-1 text-xs text-muted-foreground">
-                {{
-                    picker === 'assign'
-                        ? 'Choose mentors for this PDP. You can add several.'
-                        : 'Choose who gets a copy of this PDP'
-                }}
+                Choose who gets a copy of this PDP
             </div>
-            <p
-                v-if="picker === 'share'"
-                class="mb-2 text-xs text-muted-foreground"
-            >
+            <p class="mb-2 text-xs text-muted-foreground">
                 The copy becomes theirs: you won’t see it or their progress.
                 Want to stay a mentor?
                 <Link
@@ -212,13 +183,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                     <PersonOption
                         :user="u"
                         :is-me="u.id === props.meId"
-                        :selected="picker === 'assign' && isMentor(u)"
-                        :disabled="picker === 'assign' && isOwner(u)"
-                        :note="
-                            picker === 'assign' && isOwner(u)
-                                ? 'PDP owner'
-                                : undefined
-                        "
                         @pick="pick(u)"
                     />
                 </li>

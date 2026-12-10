@@ -28,6 +28,9 @@ class Pdp extends Model
         'blocked_reason',
     ];
 
+    /** Description limit for new text (older, longer ones are kept until edited). */
+    public const DESCRIPTION_MAX = 2000;
+
     protected $casts = [
         'created_at' => 'datetime',
         'updated_at' => 'datetime',

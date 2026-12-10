@@ -327,7 +327,7 @@ class PdpController extends Controller
         $me = (int) $request->user()->id;
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:20000'],
+            'description' => ['nullable', 'string', 'max:'.Pdp::DESCRIPTION_MAX],
             'priority' => ['required', 'in:Low,Medium,High'],
             'eta' => ['nullable', 'string', 'max:255'],
             'status' => ['required', 'in:Planned,In Progress,Done,Blocked'],
@@ -606,7 +606,13 @@ class PdpController extends Controller
         $this->authorizeAccess($request, $pdp);
         $data = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:20000'],
+            // A longer description saved before the limit stays as it is until it is edited
+            'description' => ['nullable', 'string', 'max:20000', function (string $attribute, mixed $value, \Closure $fail) use ($pdp) {
+                // Compared trimmed: the request is trimmed (TrimStrings), the stored text may not be
+                if (is_string($value) && mb_strlen($value) > Pdp::DESCRIPTION_MAX && trim($value) !== trim((string) $pdp->description)) {
+                    $fail('The description must not be greater than '.Pdp::DESCRIPTION_MAX.' characters.');
+                }
+            }],
             'priority' => ['sometimes', 'required', 'in:Low,Medium,High'],
             'eta' => ['nullable', 'string', 'max:255'],
             'status' => ['sometimes', 'required', 'in:Planned,In Progress,Done,Blocked'],
@@ -723,7 +729,7 @@ class PdpController extends Controller
             'version' => ['nullable', 'integer'],
             'pdp' => ['required', 'array'],
             'pdp.title' => ['required', 'string', 'max:255'],
-            'pdp.description' => ['nullable', 'string', 'max:20000'],
+            'pdp.description' => ['nullable', 'string', 'max:'.Pdp::DESCRIPTION_MAX],
             'pdp.priority' => ['required', 'in:Low,Medium,High'],
             'pdp.eta' => ['nullable', 'string', 'max:255'],
             'pdp.status' => ['required', 'in:Planned,In Progress,Done,Blocked'],
@@ -875,7 +881,8 @@ class PdpController extends Controller
         $new = Pdp::create([
             'user_id' => $request->user()->id,
             'title' => (string) ($p['title'] ?? 'PDP Template'),
-            'description' => $p['description'] ?? null,
+            // A template's description may be longer than a PDP's limit
+            'description' => isset($p['description']) ? mb_substr((string) $p['description'], 0, Pdp::DESCRIPTION_MAX) : null,
             'priority' => (string) ($p['priority'] ?? 'Medium'),
             'eta' => $p['eta'] ?? null,
             ...BlockedStatus::normalize($p['status'] ?? null),

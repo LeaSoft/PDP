@@ -18,8 +18,10 @@ import { Trash2 } from 'lucide-vue-next';
 import { computed, reactive, ref, watch } from 'vue';
 
 const TITLE_MAX = 255;
-// Same limit as the server (PdpController: description max:20000)
-const DESC_MAX = 20000;
+// Same limit as the server (Pdp::DESCRIPTION_MAX). A longer description saved
+// before the limit can be kept as it is, or shortened to at most DESC_MAX.
+// Counted in characters as the server does (mb_strlen): an emoji is one.
+const DESC_MAX = 2000;
 
 const props = defineProps<{
     open: boolean;
@@ -134,6 +136,15 @@ const statusOptions = computed(() =>
         : ['Planned', 'In Progress', 'Blocked'],
 );
 
+const descOnOpen = ref('');
+const descLength = computed(() => [...(localForm.description ?? '')].length);
+const descError = computed(() =>
+    descLength.value > DESC_MAX &&
+    (localForm.description ?? '').trim() !== descOnOpen.value.trim()
+        ? `The description must not be greater than ${DESC_MAX} characters`
+        : '',
+);
+
 const titleError = computed(() => {
     if (!submitted.value) return '';
     if (!localForm.title.trim()) return 'Enter the plan name';
@@ -192,6 +203,7 @@ watch(
                 : [];
             localForm.mentors = [...(props.form.mentors ?? [])];
             localForm.blocked_reason = props.form.blocked_reason ?? '';
+            descOnOpen.value = props.form.description ?? '';
             localForm.draft_owner = props.form.draft_owner ?? null;
             mentorsBaseline.value = mentorIds(localForm.mentors);
             localForm.eta = toIsoDate(props.form.eta);
@@ -228,7 +240,13 @@ function save() {
     )
         return;
     submitted.value = true;
-    if (titleError.value || mentorsError.value || blockedError.value) return;
+    if (
+        titleError.value ||
+        mentorsError.value ||
+        blockedError.value ||
+        descError.value
+    )
+        return;
     const eta = etaTouched.value ? localForm.eta : (props.form.eta ?? '');
     emit('save', {
         ...localForm,
@@ -523,15 +541,35 @@ function doDelete() {
                             id="pdp-desc"
                             v-model="localForm.description"
                             rows="3"
-                            :maxlength="DESC_MAX"
+                            :aria-describedby="
+                                descError ? 'pdp-desc-error' : undefined
+                            "
                             class="w-full rounded-md border bg-transparent px-3 py-2 text-sm"
+                            :class="descError ? 'border-destructive' : ''"
+                            :aria-invalid="!!descError || undefined"
                             placeholder="Short description of this plan"
+                            data-test="pdp-description"
                         ></textarea>
                         <div
-                            class="mt-1 text-right text-xs text-muted-foreground tabular-nums"
+                            class="mt-1 flex items-start justify-between gap-3"
                         >
-                            {{ (localForm.description ?? '').length }} /
-                            {{ DESC_MAX }}
+                            <p
+                                v-if="descError"
+                                id="pdp-desc-error"
+                                class="text-xs text-destructive"
+                                role="alert"
+                            >
+                                {{ descError }}
+                            </p>
+                            <span
+                                class="ml-auto text-xs tabular-nums"
+                                :class="
+                                    descLength > DESC_MAX
+                                        ? 'text-destructive'
+                                        : 'text-muted-foreground'
+                                "
+                                >{{ descLength }} / {{ DESC_MAX }}</span
+                            >
                         </div>
                     </div>
                     <div v-if="!props.editingId" class="md:col-span-2">
