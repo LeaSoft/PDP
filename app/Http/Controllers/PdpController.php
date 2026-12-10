@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Pdp;
+use App\Support\BlockedStatus;
 use App\Models\PdpSkill;
 use App\Models\PdpSkillCriterionProgress;
 use App\Models\PdpTemplate;
@@ -534,7 +535,7 @@ class PdpController extends Controller
                     'criteria' => $skillData['criteria'] ?? null,
                     'priority' => (string) ($skillData['priority'] ?? 'Medium'),
                     'eta' => $skillData['eta'] ?? null,
-                    'status' => (string) ($skillData['status'] ?? 'Planned'),
+                    ...BlockedStatus::normalize($skillData['status'] ?? null),
                     'order_column' => $order,
                     'template_skill_key' => $templateSkillKey,
                     'is_manual_override' => false,
@@ -726,6 +727,7 @@ class PdpController extends Controller
             'pdp.priority' => ['required', 'in:Low,Medium,High'],
             'pdp.eta' => ['nullable', 'string', 'max:255'],
             'pdp.status' => ['required', 'in:Planned,In Progress,Done,Blocked'],
+            'pdp.blocked_reason' => ['nullable', 'string', 'max:500'],
             'skills' => ['nullable', 'array', 'max:100'],
             'skills.*.skill' => ['required', 'string', 'max:255'],
             'skills.*.description' => ['nullable', 'string', 'max:20000'],
@@ -734,6 +736,7 @@ class PdpController extends Controller
             'skills.*.priority' => ['required', 'in:Low,Medium,High'],
             'skills.*.eta' => ['nullable', 'string', 'max:255'],
             'skills.*.status' => ['required', 'in:Planned,In Progress,Done,Blocked'],
+            'skills.*.blocked_reason' => ['nullable', 'string', 'max:500'],
             'skills.*.order_column' => ['nullable', 'integer', 'min:0'],
         ]);
 
@@ -744,7 +747,8 @@ class PdpController extends Controller
             'description' => $pdpPayload['description'] ?? null,
             'priority' => $pdpPayload['priority'],
             'eta' => $pdpPayload['eta'] ?? null,
-            'status' => $pdpPayload['status'],
+            // Blocked only with its reason
+            ...BlockedStatus::normalize($pdpPayload['status'], $pdpPayload['blocked_reason'] ?? null),
         ]);
 
         $skills = $data['skills'] ?? [];
@@ -758,7 +762,7 @@ class PdpController extends Controller
                 'criteria' => $s['criteria'] ?? null,
                 'priority' => $s['priority'],
                 'eta' => $s['eta'] ?? null,
-                'status' => $s['status'],
+                ...BlockedStatus::normalize($s['status'], $s['blocked_reason'] ?? null),
                 'order_column' => $s['order_column'] ?? $order,
             ]);
             $order++;
@@ -874,7 +878,7 @@ class PdpController extends Controller
             'description' => $p['description'] ?? null,
             'priority' => (string) ($p['priority'] ?? 'Medium'),
             'eta' => $p['eta'] ?? null,
-            'status' => (string) ($p['status'] ?? 'Planned'),
+            ...BlockedStatus::normalize($p['status'] ?? null),
             'template_id' => $record->id,
         ]);
 
@@ -891,7 +895,7 @@ class PdpController extends Controller
                 'criteria' => $s['criteria'] ?? null,
                 'priority' => (string) ($s['priority'] ?? 'Medium'),
                 'eta' => $s['eta'] ?? null,
-                'status' => (string) ($s['status'] ?? 'Planned'),
+                ...BlockedStatus::normalize($s['status'] ?? null),
                 'order_column' => $s['order_column'] ?? $order,
                 'template_skill_key' => $templateKey,
                 'is_manual_override' => false,
@@ -956,7 +960,7 @@ class PdpController extends Controller
                 'criteria' => $s['criteria'] ?? null,
                 'priority' => (string) ($s['priority'] ?? 'Medium'),
                 'eta' => $s['eta'] ?? null,
-                'status' => (string) ($s['status'] ?? 'Planned'),
+                ...BlockedStatus::normalize($s['status'] ?? null),
                 'order_column' => $s['order_column'] ?? $maxOrder,
                 'template_skill_key' => $templateKey,
                 'is_manual_override' => false,

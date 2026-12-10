@@ -25,6 +25,7 @@ export type PdpSkill = {
     skill: string;
     description?: string;
     why?: string | null;
+    blocked_reason?: string | null;
     criteria?: string;
     pending?: Record<string, number>;
     entries?: Record<string, number>;
@@ -51,7 +52,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     (e: 'openCreateSkill'): void;
-    (e: 'openEditSkill', skill: PdpSkill): void;
+    /** focus: 'eta' when the ETA chip was clicked (the date field gets the focus) */
+    (e: 'openEditSkill', skill: PdpSkill, focus?: 'eta'): void;
     (e: 'deleteSkill', id: number): void;
     (e: 'openProgressModal', s: PdpSkill, index: number): void;
     (e: 'toggleCriterionDone', s: PdpSkill, index: number, done: boolean): void;
@@ -368,7 +370,7 @@ function etaClass(s: PdpSkill) {
                                                 : 'Set ETA'
                                         "
                                         data-test="skill-eta"
-                                        @click="emit('openEditSkill', s)"
+                                        @click="emit('openEditSkill', s, 'eta')"
                                     >
                                         <Calendar class="size-3.5" />
                                         {{
@@ -382,6 +384,16 @@ function etaClass(s: PdpSkill) {
                                         :class="statusBadgeClass(s.status)"
                                         >{{ s.status }}</span
                                     >
+                                    <p
+                                        v-if="
+                                            s.status === 'Blocked' &&
+                                            s.blocked_reason
+                                        "
+                                        class="mt-1.5 text-xs break-words text-[#dc2626] dark:text-[#f07575]"
+                                        data-test="skill-blocked-reason"
+                                    >
+                                        {{ s.blocked_reason }}
+                                    </p>
                                 </td>
                                 <td v-if="canEdit" class="px-3 py-[13px]">
                                     <div class="flex justify-end gap-0.5">
@@ -508,7 +520,7 @@ function etaClass(s: PdpSkill) {
                             class="inline-flex items-center gap-1.5 rounded-[7px] border px-2 py-[3px] text-[13px] whitespace-nowrap"
                             :class="etaClass(s)"
                             :disabled="!canEdit"
-                            @click="emit('openEditSkill', s)"
+                            @click="emit('openEditSkill', s, 'eta')"
                         >
                             <Calendar class="size-3.5" />
                             {{ s.eta ? formatEta(s.eta) : 'Set ETA' }}
@@ -521,6 +533,12 @@ function etaClass(s: PdpSkill) {
                             :class="statusBadgeClass(s.status)"
                             >{{ s.status }}</span
                         >
+                        <p
+                            v-if="s.status === 'Blocked' && s.blocked_reason"
+                            class="mt-1 text-xs break-words text-[#dc2626] dark:text-[#f07575]"
+                        >
+                            {{ s.blocked_reason }}
+                        </p>
                     </div>
                 </article>
             </div>

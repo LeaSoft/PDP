@@ -40,6 +40,8 @@ const props = defineProps<{
     pdpTitle?: string;
     /** Names of the PDP's other skills: a skill name must be unique in the PDP */
     takenNames?: string[];
+    /** Field to focus on open: 'eta' when the ETA chip in the table was clicked */
+    focus?: 'eta' | null;
 }>();
 
 const emit = defineEmits<{
@@ -53,6 +55,7 @@ const localForm = reactive<PdpSkill>({
     skill: '',
     description: '',
     why: '',
+    blocked_reason: '',
     criteria: '',
     priority: 'Medium',
     eta: '',
@@ -116,12 +119,47 @@ watch(
         etaTouched.value = false;
         legacyEta.value = iso ? '' : eta;
         nameOnOpen = localForm.skill.trim().toLowerCase();
+        localForm.blocked_reason = props.form.blocked_reason ?? '';
+        statusOnOpen.value = props.form.status;
+        hadReasonOnOpen.value = !!String(
+            props.form.blocked_reason ?? '',
+        ).trim();
         formError.value = '';
+        submitted.value = false;
         guard.markClean();
     },
 );
 
 const isEdit = computed(() => !!localForm.id);
+
+// "Why is it blocked?": needed when the skill becomes Blocked, and a given reason
+// can't be removed; a skill blocked before reasons existed is saved without one
+// (as on the server)
+const REASON_MAX = 500;
+const submitted = ref(false);
+// As stored when the window opened (props.form takes the payload of a failed save)
+const statusOnOpen = ref<PdpSkill['status']>('Planned');
+const hadReasonOnOpen = ref(false);
+const blockedReasonRequired = computed(
+    () =>
+        localForm.status === 'Blocked' &&
+        (statusOnOpen.value !== 'Blocked' || hadReasonOnOpen.value),
+);
+const blockedError = computed(() =>
+    submitted.value &&
+    blockedReasonRequired.value &&
+    !String(localForm.blocked_reason ?? '').trim()
+        ? 'Describe why it is blocked'
+        : '',
+);
+
+// Opened from the ETA chip: the date field gets the focus, not the first field
+const etaInput = ref<HTMLInputElement | null>(null);
+function onOpenAutoFocus(e: Event) {
+    if (props.focus !== 'eta') return;
+    e.preventDefault();
+    etaInput.value?.focus();
+}
 const nameTaken = computed(() => {
     const name = localForm.skill.trim().toLowerCase();
     return (
@@ -159,6 +197,11 @@ function beforeRemoveCriterion(i: number): boolean | Promise<boolean> {
 function save() {
     if (props.saving) return;
     formError.value = '';
+    submitted.value = true;
+    if (blockedError.value) {
+        document.getElementById('skill-blocked')?.focus();
+        return;
+    }
     if (!localForm.skill.trim()) {
         formError.value = 'Enter the skill to achieve';
         return;
@@ -199,7 +242,10 @@ const hintCls = 'mt-1 text-xs text-muted-foreground';
 
 <template>
     <Dialog :open="props.open" @update:open="guard.onOpenChange">
-        <DialogScrollContent class="gap-0 p-0 sm:max-w-2xl">
+        <DialogScrollContent
+            class="gap-0 p-0 sm:max-w-2xl"
+            @open-auto-focus="onOpenAutoFocus"
+        >
             <div
                 class="sticky top-0 z-10 border-b bg-background px-6 py-4 pr-14 sm:rounded-t-lg"
             >
@@ -280,6 +326,7 @@ const hintCls = 'mt-1 text-xs text-muted-foreground';
                         >
                         <input
                             id="skill-eta"
+                            ref="etaInput"
                             v-model="etaDate"
                             type="date"
                             :class="fieldCls"
@@ -327,6 +374,45 @@ const hintCls = 'mt-1 text-xs text-muted-foreground';
                             Becomes Done when all win criteria are done.
                         </p>
                     </div>
+                </div>
+
+                <div v-if="localForm.status === 'Blocked'">
+                    <label
+                        for="skill-blocked"
+                        class="mb-1 block text-sm font-medium"
+                    >
+                        Why is it blocked?
+                        <span
+                            v-if="blockedReasonRequired"
+                            class="text-destructive"
+                            aria-hidden="true"
+                            >*</span
+                        >
+                    </label>
+                    <textarea
+                        id="skill-blocked"
+                        v-model="localForm.blocked_reason"
+                        rows="2"
+                        :maxlength="REASON_MAX"
+                        :class="[
+                            fieldCls,
+                            blockedError ? 'border-destructive' : '',
+                        ]"
+                        :aria-invalid="!!blockedError || undefined"
+                        :aria-required="blockedReasonRequired || undefined"
+                        placeholder="e.g. Waiting for access to the staging Orders API"
+                        data-test="skill-blocked-reason"
+                    ></textarea>
+                    <p :class="hintCls">
+                        Shown next to the status to the owner and the mentors.
+                    </p>
+                    <p
+                        v-if="blockedError"
+                        class="mt-1 text-xs text-destructive"
+                        role="alert"
+                    >
+                        {{ blockedError }}
+                    </p>
                 </div>
 
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

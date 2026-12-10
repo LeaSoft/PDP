@@ -15,6 +15,7 @@ class PdpSkill extends Model
         'skill',
         'description',
         'why',
+        'blocked_reason',
         'criteria',
         'priority',
         'eta',
