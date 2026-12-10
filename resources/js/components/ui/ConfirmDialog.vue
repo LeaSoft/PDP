@@ -41,16 +41,16 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" data-confirm-dialog>
+    <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" :aria-labelledby="options.title ? 'confirm-title' : undefined" aria-describedby="confirm-message" data-confirm-dialog>
       <!-- With a title: header, text and footer as in the prototype; without: the short message box -->
-      <div v-if="options.title" class="w-full max-w-md rounded-xl border border-border bg-background shadow-xl" aria-labelledby="confirm-title">
+      <div v-if="options.title" class="w-full max-w-md rounded-xl border border-border bg-background shadow-xl">
         <div class="flex items-start justify-between gap-4 px-6 pt-5">
           <h2 id="confirm-title" class="text-lg font-semibold">{{ options.title }}</h2>
           <button type="button" class="-mr-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted" aria-label="Close" @click="close(false)">
             <X class="size-4" />
           </button>
         </div>
-        <p class="px-6 pt-3 pb-5 text-sm text-muted-foreground">{{ message }}</p>
+        <p id="confirm-message" class="px-6 pt-3 pb-5 text-sm break-words text-muted-foreground">{{ message }}</p>
         <div class="flex justify-end gap-2 border-t px-6 py-4">
           <button ref="cancelBtn" class="rounded-md border px-4 py-2 text-sm hover:bg-muted" @click="close(false)">Cancel</button>
           <button
@@ -64,7 +64,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="w-full max-w-sm rounded-xl border border-border bg-background p-4 shadow-xl">
-        <div class="mb-2 text-sm">{{ message }}</div>
+        <div id="confirm-message" class="mb-2 text-sm break-words">{{ message }}</div>
         <div class="mt-4 flex justify-end gap-2">
           <button ref="cancelBtn" class="rounded border px-3 py-2 text-xs hover:bg-muted" @click="close(false)">Cancel</button>
           <button

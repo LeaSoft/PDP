@@ -146,8 +146,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
             v-if="picker"
             class="absolute top-full left-0 z-50 mt-1 w-full rounded-md border bg-background p-2 shadow-md sm:w-[26rem]"
         >
-            <div class="mb-1 text-xs text-muted-foreground">
-                Choose who gets a copy of this PDP
+            <div class="mb-1 text-sm font-semibold" data-test="share-pdp-title">
+                Share a copy of this PDP with
             </div>
             <p class="mb-2 text-xs text-muted-foreground">
                 The copy becomes theirs: you won’t see it or their progress.
@@ -163,7 +163,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                 :value="curatorEmail"
                 type="text"
                 placeholder="Search by name or email"
-                aria-label="Search users"
+                aria-label="Search people to share this PDP with"
                 class="w-full rounded border px-2 py-1 text-sm"
                 autocomplete="off"
                 autocapitalize="none"

@@ -1423,8 +1423,10 @@ async function shareToUser(u: Curator) {
     // A shared copy can't be taken back, so confirm the recipient
     const pdpId = selectedPdpId.value;
     const title = selectedPdp.value?.title;
+    const who = u.name || u.email;
     const ok = await confirmDialog(
-        `Share a copy of this PDP with ${u.name || u.email}?`,
+        `${who} gets their own copy of ${title ? `“${title}”` : 'this PDP'}. You can’t take it back.`,
+        { title: 'Share PDP?', confirmLabel: 'Share' },
     );
     if (!ok) return;
     try {
@@ -1433,7 +1435,7 @@ async function shareToUser(u: Curator) {
             body: JSON.stringify({ user_id: u.id }),
         });
         notifySuccess(
-            `A copy of ${title ? `“${title}”` : 'this PDP'} is shared with ${u.name || u.email}. They got a notification.`,
+            `A copy of ${title ? `“${title}”` : 'this PDP'} is shared with ${who}`,
         );
         curatorEmail.value = '';
     } catch (e: any) {
