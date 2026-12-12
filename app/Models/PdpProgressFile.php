@@ -43,12 +43,12 @@ class PdpProgressFile extends Model
     /** JSON or plain text: opened in a tab as text (never run, whatever it holds). */
     public function getIsTextAttribute(): bool
     {
-        return in_array(strtolower(pathinfo($this->name, PATHINFO_EXTENSION)), ['json', 'txt'], true);
+        return in_array(strtolower(pathinfo($this->name, PATHINFO_EXTENSION)), ['json', 'txt'], true) && ! $this->is_pdf && ! $this->is_image;
     }
 
     /** An HTML report: opened in the browser, sandboxed (PdpProgressFileController::show). */
     public function getIsHtmlAttribute(): bool
     {
-        return in_array(strtolower(pathinfo($this->name, PATHINFO_EXTENSION)), ['html', 'htm'], true);
+        return in_array(strtolower(pathinfo($this->name, PATHINFO_EXTENSION)), ['html', 'htm'], true) && ! $this->is_pdf && ! $this->is_image;
     }
 }

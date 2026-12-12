@@ -103,31 +103,51 @@ class ProgressFilesTest extends TestCase
         $id = $this->upload($this->owner, UploadedFile::fake()->createWithContent('postman-run-report.html', '<html><body><script>1</script>Report</body></html>'))
             ->assertCreated()->assertJsonPath('is_html', true)->json('id');
 
-        // The page of the app: the report in a frame that can't leave it
+        // The page of the app: the report in a frame that can't leave it, by a signed link
         $page = $this->actingAs($this->mentor)->get("/progress-files/$id/view")->assertOk()
-            ->assertSee('sandbox="allow-scripts"', false)
-            ->assertSee('src="/progress-files/'.$id.'"', false);
+            ->assertSee('sandbox="allow-scripts"', false);
         $this->assertStringContainsString("frame-src 'self'", (string) $page->headers->get('Content-Security-Policy'));
+        $this->assertSame(1, preg_match('/<iframe src="([^"]+)"/', $page->getContent(), $m));
+        $src = html_entity_decode($m[1]);
+        $this->assertStringContainsString('signature=', $src);
 
-        // In that frame: inline, scripts in an opaque origin, nothing loaded or sent
-        $res = $this->actingAs($this->mentor)->get("/progress-files/$id", ['Sec-Fetch-Dest' => 'iframe'])->assertOk();
-        $this->assertSame('text/html; charset=UTF-8', $res->headers->get('Content-Type'));
-        $this->assertStringStartsWith('inline', (string) $res->headers->get('Content-Disposition'));
-        $csp = (string) $res->headers->get('Content-Security-Policy');
-        $this->assertStringContainsString('sandbox allow-scripts;', $csp);
-        $this->assertStringNotContainsString('allow-same-origin', $csp);
-        $this->assertStringNotContainsString('https:', $csp);
-        $this->assertStringContainsString("connect-src 'none'", $csp);
+        // In that frame (with the header or, over plain HTTP, without it): inline, sandboxed
+        foreach ([['Sec-Fetch-Dest' => 'iframe'], []] as $headers) {
+            $res = $this->actingAs($this->mentor)->get($src, $headers)->assertOk();
+            $this->assertSame('text/html; charset=UTF-8', $res->headers->get('Content-Type'));
+            $this->assertStringStartsWith('inline', (string) $res->headers->get('Content-Disposition'));
+            $csp = (string) $res->headers->get('Content-Security-Policy');
+            $this->assertStringContainsString('sandbox allow-scripts;', $csp);
+            $this->assertStringNotContainsString('allow-same-origin', $csp);
+            $this->assertStringNotContainsString('https:', $csp);
+            $this->assertStringContainsString("connect-src 'none'", $csp);
+        }
 
-        // Opened directly (a link, a new tab): a download, never a page of the app
-        $this->actingAs($this->mentor)->get("/progress-files/$id", ['Sec-Fetch-Dest' => 'document'])
-            ->assertOk()->assertDownload('postman-run-report.html');
+        // The signed link opened as a page, or the file without a signature: a download
+        $this->actingAs($this->mentor)->get($src, ['Sec-Fetch-Dest' => 'document'])->assertDownload('postman-run-report.html');
+        $this->actingAs($this->mentor)->get("/progress-files/$id", ['Sec-Fetch-Dest' => 'iframe'])->assertDownload('postman-run-report.html');
         $this->actingAs($this->mentor)->get("/progress-files/$id")->assertDownload('postman-run-report.html');
 
         // Others get nothing; a file that isn't HTML has no such page
         $this->actingAs(User::factory()->create())->get("/progress-files/$id/view")->assertNotFound();
         $pdf = $this->upload($this->owner, UploadedFile::fake()->create('a.pdf', 1))->json('id');
         $this->actingAs($this->owner)->get("/progress-files/$pdf/view")->assertNotFound();
+
+        // A file gone from the disk: no page
+        Storage::disk('local')->delete(PdpProgressFile::findOrFail($id)->path);
+        $this->actingAs($this->mentor)->get("/progress-files/$id/view")->assertNotFound();
+    }
+
+    public function test_a_pdf_named_html_opens_as_a_pdf_and_text_in_another_encoding_downloads(): void
+    {
+        $pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+        $this->upload($this->owner, UploadedFile::fake()->createWithContent('export.html', $pdf))
+            ->assertCreated()->assertJsonPath('is_pdf', true)->assertJsonPath('is_html', false);
+
+        $utf = $this->upload($this->owner, UploadedFile::fake()->createWithContent('notes.txt', 'Тест'))->json('id');
+        $this->assertSame('text/plain; charset=UTF-8', $this->actingAs($this->mentor)->get('/progress-files/'.$utf)->headers->get('Content-Type'));
+        $cp1251 = $this->upload($this->owner, UploadedFile::fake()->createWithContent('old.txt', "\xD2\xE5\xF1\xF2 \xE7\xE0\xEC\xE5\xF2\xEA\xE8"))->json('id');
+        $this->actingAs($this->mentor)->get('/progress-files/'.$cp1251)->assertDownload('old.txt');
     }
 
     public function test_a_pdf_opens_in_the_browser_only_if_it_is_one(): void

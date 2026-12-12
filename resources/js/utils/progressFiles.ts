@@ -45,8 +45,9 @@ export interface ProgressFile {
 
 /** Where a click on a file that isn't an image goes, and whether in a new tab */
 export function fileLink(f: ProgressFile): { href: string; tab: boolean } {
-    if (f.is_html) return { href: `${f.url}/view`, tab: true };
+    // The same order as the server (PdpProgressFileController::show): the content first
     if (f.is_pdf || f.is_text) return { href: f.url, tab: true };
+    if (f.is_html) return { href: `${f.url}/view`, tab: true };
     return { href: `${f.url}?download=1`, tab: false };
 }
 
