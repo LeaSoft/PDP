@@ -46,7 +46,8 @@ class PdpProgressFileController extends Controller
         $saved = DB::transaction(function () use ($request, $entry, $file) {
             // The entry row is locked: two uploads at once can't pass the limit together
             // (a FOR UPDATE count over no rows takes only gap locks, which deadlock)
-            PdpSkillCriterionProgress::query()->whereKey($entry->id)->lockForUpdate()->first();
+            $locked = PdpSkillCriterionProgress::query()->whereKey($entry->id)->lockForUpdate()->first();
+            $this->resubmit($locked);
             $count = PdpProgressFile::query()->where('progress_id', $entry->id)->count();
             if ($count >= self::MAX_PER_ENTRY) {
                 throw ValidationException::withMessages(['file' => 'An entry can have up to '.self::MAX_PER_ENTRY.' files']);
@@ -99,12 +100,25 @@ class PdpProgressFileController extends Controller
         $entry = $file->progress;
         $skill = $entry->skill;
         $this->authorizeOwnerChange($request, $skill->pdp, $skill, (int) $entry->criterion_index, $entry);
-        DB::transaction(function () use ($file) {
+        DB::transaction(function () use ($file, $entry) {
+            $this->resubmit(PdpSkillCriterionProgress::query()->whereKey($entry->id)->lockForUpdate()->first());
             DB::afterCommit(fn () => Storage::disk(ProgressFiles::DISK)->delete($file->path));
             $file->delete();
         });
 
         return response()->noContent();
+    }
+
+    /**
+     * A returned entry whose files changed goes back to the mentor, as when its text
+     * is edited (PdpSkillCriterionProgressRepository::updateNote).
+     */
+    private function resubmit(?PdpSkillCriterionProgress $entry): void
+    {
+        if ($entry && $entry->status === 'rejected') {
+            $entry->status = 'pending';
+            $entry->save();
+        }
     }
 
     /** Only the owner adds or removes files, on an open PDP, while the entry is not approved. */
