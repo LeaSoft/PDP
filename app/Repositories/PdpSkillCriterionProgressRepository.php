@@ -58,6 +58,7 @@ class PdpSkillCriterionProgressRepository
         // A comment returns the entry to the owner: who and when are shown with it
         if ($comment !== null && $comment !== '') {
             $entry->status = 'rejected';
+            $entry->approved = false;
             $entry->returned_by = $byUserId;
             $entry->returned_at = now();
         }
@@ -123,6 +124,8 @@ class PdpSkillCriterionProgressRepository
                 $j->on('pdp_curators.pdp_id', '=', 'pdps.id')
                   ->where('pdp_curators.user_id', '=', $curatorUserId);
             })
+            // A closed PDP is read-only: nothing there to approve or return
+            ->where('pdps.status', '!=', 'Done')
             ->leftJoin('users', 'users.id', '=', 'pdps.user_id')
             ->select([
                 'pdp_skill_criterion_progress.id as id',
@@ -156,6 +159,8 @@ class PdpSkillCriterionProgressRepository
                 $j->on('pdp_curators.pdp_id', '=', 'pdps.id')
                   ->where('pdp_curators.user_id', '=', $curatorUserId);
             })
+            // A closed PDP is read-only: nothing there to approve or return
+            ->where('pdps.status', '!=', 'Done')
             ->leftJoin('users', 'users.id', '=', 'pdps.user_id')
             ->where('pdps.user_id', '=', $menteeUserId)
             ->select([

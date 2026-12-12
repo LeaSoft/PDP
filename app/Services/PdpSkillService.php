@@ -407,7 +407,14 @@ class PdpSkillService
             abort(403, 'Entry does not belong to the specified criterion');
         }
 
-        return $this->progressRepo->setCuratorComment($entry, $comment, $byUserId);
+        // Read again under a lock: another mentor may approve or return it meanwhile
+        return DB::transaction(function () use ($entry, $comment, $byUserId) {
+            $locked = PdpSkillCriterionProgress::query()->whereKey($entry->id)->lockForUpdate()->first();
+            abort_unless($locked, 404, 'The entry was deleted');
+            abort_unless($locked->status === 'pending', 422, 'The entry is not waiting for approval');
+
+            return $this->progressRepo->setCuratorComment($locked, $comment, $byUserId);
+        });
     }
 
     public function updateProgressNote(PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry, string $note): PdpSkillCriterionProgress
@@ -458,9 +465,20 @@ class PdpSkillService
         ];
     }
 
+    /** Files of the listed entries, by entry id (the mentor sees them before deciding) */
+    private function filesOf($rows): \Illuminate\Support\Collection
+    {
+        $ids = collect($rows)->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return $ids
+            ? \App\Models\PdpProgressFile::query()->whereIn('progress_id', $ids)->orderBy('id')->get()->groupBy('progress_id')
+            : collect();
+    }
+
     public function pendingApprovals(int $curatorUserId): array
     {
         $rows = $this->progressRepo->pendingApprovalsForCurator($curatorUserId);
+        $files = $this->filesOf($rows);
 
         $out = [];
         foreach ($rows as $row) {
@@ -486,6 +504,7 @@ class PdpSkillService
                     'text' => $criterionText,
                 ],
                 'note' => (string)$row->note,
+                'files' => $files->get((int) $row->id, collect())->values(),
                 'created_at' => (string)$row->created_at,
                 'owner' => [
                     'id' => (int)($row->owner_id ?? 0),
@@ -501,6 +520,7 @@ class PdpSkillService
     public function pendingApprovalsForMentee(int $curatorUserId, int $menteeUserId): array
     {
         $rows = $this->progressRepo->pendingApprovalsForCuratorAndMentee($curatorUserId, $menteeUserId);
+        $files = $this->filesOf($rows);
 
         $out = [];
         foreach ($rows as $row) {
@@ -526,6 +546,7 @@ class PdpSkillService
                     'text' => $criterionText,
                 ],
                 'note' => (string)$row->note,
+                'files' => $files->get((int) $row->id, collect())->values(),
                 'created_at' => (string)$row->created_at,
                 'owner' => [
                     'id' => (int)($row->owner_id ?? 0),

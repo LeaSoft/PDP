@@ -230,8 +230,8 @@ class PdpSkillController extends Controller
         abort_unless($entry->status === 'pending', Response::HTTP_UNPROCESSABLE_ENTITY, 'The entry is not waiting for approval');
 
         $data = $request->validate([
-            'comment' => ['required','string'],
-        ], ['comment.required' => 'Write what should be changed']);
+            'comment' => ['required','string','max:1000'],
+        ], ['comment.required' => 'Write what should be changed', 'comment.max' => 'Up to 1000 characters']);
 
         $entry = $this->service->setProgressCuratorComment($skill, $index, $entry, $data['comment'] ?? null, (int) $request->user()->id);
 
@@ -241,8 +241,8 @@ class PdpSkillController extends Controller
         if ($userId) {
             app(NotificationService::class)->send(
                 $userId,
-                'New comment from the mentor',
-                "The mentor left a comment on the progress: {$skill->skill}",
+                'Your entry was returned',
+                "The mentor returned your entry for changes: {$skill->skill}",
                 'comment',
                 "/pdps/{$pdp->id}?skill={$skill->id}&criterion={$index}&entry={$entry->id}"
             );
