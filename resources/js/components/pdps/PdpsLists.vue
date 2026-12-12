@@ -3,6 +3,7 @@
 // (?tab=mine|mentees|drafts) and the session, so going back to the list from a
 // PDP page shows the same tab; an explicit ?tab= wins (the tour uses ?tab=first).
 import HelpTip from '@/components/common/HelpTip.vue';
+import WaitingApprovals from '@/components/pdps/WaitingApprovals.vue';
 import { router } from '@inertiajs/vue3';
 import { Lock, Pencil, Plus } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
@@ -53,6 +54,8 @@ const emit = defineEmits<{
     (e: 'publishDraft', pdp: Pdp): void;
     (e: 'retry'): void;
     (e: 'openApproval', pdp: Pdp): void;
+    /** Approved or returned in "Waiting for your approval": counts reload */
+    (e: 'approvalsChanged'): void;
 }>();
 
 const PUBLISH_HELP =
@@ -402,16 +405,14 @@ function statusBadge(status: string) {
         <div
             v-else-if="tab === 'mentees'"
             id="pdp-panel-mentees"
+            data-tour="mentee-approvals"
             role="tabpanel"
             aria-labelledby="pdp-tab-mentees"
         >
-            <p
-                v-if="sortedShared.some((p) => p.pending_count)"
-                class="mb-3 text-[13px] text-muted-foreground"
-            >
-                PDPs with entries waiting for your approval come first. Click
-                “to approve” to open the entry and approve or return it.
-            </p>
+            <WaitingApprovals
+                v-if="loaded"
+                @changed="emit('approvalsChanged')"
+            />
             <div v-if="sharedPdps.length" class="space-y-2">
                 <div
                     v-for="(p, i) in sortedShared"

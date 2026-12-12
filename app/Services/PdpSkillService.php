@@ -482,12 +482,13 @@ class PdpSkillService
 
         $out = [];
         foreach ($rows as $row) {
-            $criterionText = '';
             $items = $this->parseCriteriaItems((string)($row->criteria ?? ''));
             $idx = (int)$row->criterion_index;
-            if ($idx >= 0 && $idx < count($items)) {
-                $criterionText = (string)($items[$idx]['text'] ?? '');
+            // A removed criterion: nothing to approve (the counts leave it out too)
+            if ($idx < 0 || $idx >= count($items)) {
+                continue;
             }
+            $criterionText = (string)($items[$idx]['text'] ?? '');
 
             $out[] = [
                 'id' => (int)$row->id,
@@ -524,12 +525,13 @@ class PdpSkillService
 
         $out = [];
         foreach ($rows as $row) {
-            $criterionText = '';
             $items = $this->parseCriteriaItems((string)($row->criteria ?? ''));
             $idx = (int)$row->criterion_index;
-            if ($idx >= 0 && $idx < count($items)) {
-                $criterionText = (string)($items[$idx]['text'] ?? '');
+            // A removed criterion: nothing to approve (the counts leave it out too)
+            if ($idx < 0 || $idx >= count($items)) {
+                continue;
             }
+            $criterionText = (string)($items[$idx]['text'] ?? '');
 
             $out[] = [
                 'id' => (int)$row->id,

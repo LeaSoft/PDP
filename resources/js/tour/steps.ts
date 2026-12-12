@@ -117,12 +117,12 @@ export const TOUR_STEPS: TourStep[] = [
         needsPdp: true,
     },
     {
-        url: '/curator/mentees',
+        url: '/pdps?tab=mentees',
         target: 'mentee-approvals',
         title: 'As a mentor: approve or return',
-        text: 'Pick a mentee to see their entries waiting for you, then open an entry to approve it or leave a comment.',
+        text: 'Your mentees’ entries waiting for you come first: approve one, or return it with what should be changed.',
         fallback:
-            'When you mentor someone, the Mentees List shows their entries waiting for your approval.',
+            'When you mentor someone, the Mentees tab starts with their entries waiting for your approval.',
     },
     {
         url: '/pdps/templates',

@@ -1230,6 +1230,22 @@ async function searchUsers(q: string): Promise<Curator[]> {
     return Array.isArray(data) ? data : [];
 }
 
+// Approved or returned in "Waiting for your approval": the cards' "to approve" and the
+// menu badge follow. Only the latest reload counts; a failed one keeps the cards.
+let approvalsSeq = 0;
+async function onApprovalsChanged() {
+    const seq = ++approvalsSeq;
+    await Promise.all([
+        http('/pdps.shared.json')
+            .then((data) => {
+                if (seq === approvalsSeq && Array.isArray(data))
+                    sharedPdps.value = data;
+            })
+            .catch(() => {}),
+        refreshPendingApprovalsCount(),
+    ]);
+}
+
 // "N to approve" on a mentee's PDP: open its first entry waiting for approval
 function openApproval(p: Pdp) {
     const f = p.first_pending;
@@ -1813,6 +1829,7 @@ async function refreshUnseen() {
                 @selectPdpFromShared="openPdpPage"
                 @openCreatePdp="openCreatePdp"
                 @openApproval="openApproval"
+                @approvalsChanged="onApprovalsChanged"
                 @openEditPdp="openEditPdp"
             />
 

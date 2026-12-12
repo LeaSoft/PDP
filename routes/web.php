@@ -58,10 +58,10 @@ Route::get('pdps/{pdp}', function (int $pdp) {
     return Inertia::render('pdps/Index', ['pdpId' => $pdp]);
 })->whereNumber('pdp')->middleware(['auth', 'verified'])->name('pdps.show');
 
-// Curator mentees page
-Route::get('curator/mentees', function () {
-    return Inertia::render('curator/Mentees');
-})->middleware(['auth', 'verified'])->name('curator.mentees');
+// The Mentees List became the Mentees tab of the PDP List: old links and
+// notifications land there
+Route::get('curator/mentees', fn () => redirect('/pdps?tab=mentees'))
+    ->middleware(['auth', 'verified'])->name('curator.mentees');
 
 // JSON endpoints for PDPs and Skills (session-authenticated + CSRF)
 // Allow selecting initial professional level BEFORE email verification

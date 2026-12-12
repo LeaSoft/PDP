@@ -92,7 +92,7 @@ class AdminCuratorsController extends Controller
             'Nudge from Admin',
             'Please review your pending entries and approvals.',
             'warning',
-            url('/curator/mentees')
+            url('/pdps?tab=mentees')
         );
 
         // Log admin action
