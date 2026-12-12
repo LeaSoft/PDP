@@ -418,6 +418,16 @@ async function writeFromModal<T>(
 
 // Progress modal state
 const showProgressModal = ref(false);
+type ProgressEntry = {
+    id: number;
+    note: string;
+    approved?: boolean;
+    status?: 'pending' | 'approved' | 'rejected';
+    created_at: string;
+    curator_comment?: string | null;
+    user?: { id: number; name: string; email: string };
+    files?: ProgressFile[];
+};
 const progressState = reactive<{
     pdp_id: number;
     skill_id: number;
@@ -426,16 +436,7 @@ const progressState = reactive<{
     skill: string;
     links: CriterionLink[];
     text: string;
-    entries: Array<{
-        id: number;
-        note: string;
-        approved?: boolean;
-        status?: 'pending' | 'approved' | 'rejected';
-        created_at: string;
-        curator_comment?: string | null;
-        user?: { id: number; name: string; email: string };
-        files?: ProgressFile[];
-    }>;
+    entries: ProgressEntry[];
     newNote: string;
     /** Files picked for the new entry: uploaded once the entry is added */
     newFiles: File[];
@@ -702,9 +703,25 @@ async function removeEntryFile(f: ProgressFile) {
 // Mentors of the open PDP (the owner sees them): entries need one to be approved
 const progressHasMentor = computed(() => curators.value.length > 0);
 
-async function deleteProgressEntry(id: number) {
+// Your own entry, not approved yet: an approved one is in the annex and stays
+function canDeleteEntry(e: ProgressEntry): boolean {
+    return (
+        canWriteEntries.value &&
+        e.status !== 'approved' &&
+        !e.approved &&
+        !!me.value &&
+        e.user?.id === me.value.id
+    );
+}
+
+async function deleteProgressEntry(e: ProgressEntry) {
+    const id = e.id;
+    const note = e.note.trim().replace(/\s+/g, ' ');
+    const quoted =
+        [...note].length > 120 ? [...note].slice(0, 117).join('') + '…' : note;
+    const files = e.files?.length ? ' together with its files' : '';
     const ok = await confirmDialog(
-        'The entry and its files will be deleted. This action can’t be undone.',
+        `“${quoted}” will be deleted${files}. The mentor won’t see it anymore.`,
         { title: 'Delete entry?', confirmLabel: 'Delete', danger: true },
     );
     if (!ok) return;
@@ -718,6 +735,8 @@ async function deleteProgressEntry(id: number) {
         await loadProgressEntries();
     } catch (e: any) {
         notifyError('Failed to delete entry: ' + (e?.message || 'Error'));
+        // E.g. approved meanwhile: show it as it is now, without the delete icon
+        await loadProgressEntries();
     }
 }
 
@@ -2335,14 +2354,12 @@ async function refreshUnseen() {
                                                 <Pencil class="size-3.5" />
                                             </button>
                                             <button
-                                                v-if="canWriteEntries"
+                                                v-if="canDeleteEntry(e)"
                                                 class="grid size-7 place-items-center rounded-md text-destructive hover:bg-destructive/10"
                                                 aria-label="Delete entry"
                                                 title="Delete entry"
                                                 data-test="entry-delete"
-                                                @click="
-                                                    deleteProgressEntry(e.id)
-                                                "
+                                                @click="deleteProgressEntry(e)"
                                             >
                                                 <Trash2 class="size-4" />
                                             </button>

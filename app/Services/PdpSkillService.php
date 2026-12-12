@@ -341,7 +341,17 @@ class PdpSkillService
         if ($entry->pdp_skill_id !== $skill->id || $entry->criterion_index !== $index) {
             abort(403, 'Entry does not belong to the specified criterion');
         }
-        $this->progressRepo->delete($entry);
+        // Read again under a lock: an approval that lands meanwhile keeps the entry
+        DB::transaction(function () use ($entry) {
+            $locked = PdpSkillCriterionProgress::query()->whereKey($entry->id)->lockForUpdate()->first();
+            if (! $locked) {
+                return;
+            }
+            if ($locked->status === 'approved' || $locked->approved) {
+                abort(422, 'An approved entry can’t be deleted');
+            }
+            $this->progressRepo->delete($locked);
+        });
     }
 
     public function approveProgress(PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry): PdpSkillCriterionProgress
@@ -355,7 +365,11 @@ class PdpSkillService
 
         // An approved entry closes its criterion: the checkbox is ticked
         return DB::transaction(function () use ($skill, $index, $entry) {
-            $approved = $this->progressRepo->approve($entry);
+            // Read again under a lock: the owner may have deleted it or it may be approved already
+            $locked = PdpSkillCriterionProgress::query()->whereKey($entry->id)->lockForUpdate()->first();
+            abort_unless($locked, 404, 'The entry was deleted');
+            abort_unless($locked->status === 'pending', 422, 'The entry is not waiting for approval');
+            $approved = $this->progressRepo->approve($locked);
             $this->tickCriterionOnApproval($skill->fresh() ?? $skill, $index);
 
             return $approved;
