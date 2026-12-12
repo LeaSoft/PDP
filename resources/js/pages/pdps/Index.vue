@@ -650,8 +650,10 @@ async function addFilesToEntry(entryId: number, list: FileList | null) {
     const problems = picked.map(fileProblem).filter(Boolean);
     let ok = picked.filter((f) => !fileProblem(f));
     // Only as many as the entry still has room for, reported once
-    const has =
-        progressState.entries.find((x) => x.id === entryId)?.files?.length ?? 0;
+    const target = progressState.entries.find((x) => x.id === entryId);
+    const has = target?.files?.length ?? 0;
+    // A returned entry with new files goes back to the mentor (the server does it)
+    const wasReturned = target?.status === 'rejected';
     const room = Math.max(0, FILES_PER_ENTRY - has);
     if (ok.length > room) {
         problems.push(
@@ -666,6 +668,8 @@ async function addFilesToEntry(entryId: number, list: FileList | null) {
         const failed = await uploadFiles(pdp_id, skill_id, index, entryId, ok);
         const all = [...problems, ...failed];
         if (all.length) notifyError(all.join('. '));
+        if (wasReturned && failed.length < ok.length)
+            notifySuccess('Sent to the mentor again');
         if (seq === progressOpenSeq) await loadProgressEntries();
     } finally {
         if (seq === progressOpenSeq) progressState.uploadingFor = null;
@@ -679,9 +683,13 @@ async function removeEntryFile(f: ProgressFile) {
         danger: true,
     });
     if (!ok) return;
+    const wasReturned = progressState.entries.some(
+        (x) => x.status === 'rejected' && x.files?.some((y) => y.id === f.id),
+    );
     progressState.removingFileId = f.id;
     try {
         await deleteEntryFile(f.id);
+        if (wasReturned) notifySuccess('Sent to the mentor again');
         await loadProgressEntries();
     } catch (e: any) {
         notifyError('Couldn’t remove the file: ' + (e?.message || 'Error'));

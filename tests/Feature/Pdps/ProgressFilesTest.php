@@ -101,6 +101,23 @@ class ProgressFilesTest extends TestCase
         $this->upload($this->owner, UploadedFile::fake()->create('a.pdf', 1))->assertStatus(422);
     }
 
+    public function test_changing_files_of_a_returned_entry_sends_it_to_the_mentor_again(): void
+    {
+        $this->entry->update(['status' => 'rejected', 'curator_comment' => 'Add a screenshot']);
+        $id = $this->upload($this->owner, UploadedFile::fake()->image('Screenshot.png'))->assertCreated()->json('id');
+        $this->assertSame('pending', $this->entry->fresh()->status);
+
+        // Removing a file is a change too
+        PdpSkillCriterionProgress::query()->whereKey($this->entry->id)->update(['status' => 'rejected']);
+        $this->actingAs($this->owner)->deleteJson('/progress-files/'.$id.'.json')->assertNoContent();
+        $this->assertSame('pending', $this->entry->fresh()->status);
+
+        // A refused upload changes nothing
+        PdpSkillCriterionProgress::query()->whereKey($this->entry->id)->update(['status' => 'rejected']);
+        $this->upload($this->owner, UploadedFile::fake()->create('run.php', 1))->assertStatus(422);
+        $this->assertSame('rejected', $this->entry->fresh()->status);
+    }
+
     public function test_an_entry_has_at_most_10_files(): void
     {
         for ($i = 0; $i < 10; $i++) {
