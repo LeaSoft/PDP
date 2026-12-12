@@ -13,7 +13,11 @@ import { ImageIcon, X } from 'lucide-vue-next';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const files = defineModel<File[]>({ required: true });
-const props = defineProps<{ disabled?: boolean }>();
+const props = defineProps<{
+    disabled?: boolean;
+    /** How many can be picked (an entry that has files already has less room) */
+    limit?: number;
+}>();
 const emit = defineEmits<{ (e: 'problem', text: string): void }>();
 
 const input = ref<HTMLInputElement | null>(null);
@@ -73,8 +77,12 @@ function add(list: Iterable<File>) {
         const problem = fileProblem(f);
         if (problem) problems.push(problem);
         else if (next.includes(f)) continue;
-        else if (next.length >= FILES_PER_ENTRY)
-            problems.push(`An entry can have up to ${FILES_PER_ENTRY} files`);
+        else if (next.length >= (props.limit ?? FILES_PER_ENTRY))
+            problems.push(
+                props.limit !== undefined && props.limit < FILES_PER_ENTRY
+                    ? `An entry can have up to ${FILES_PER_ENTRY} files: ${props.limit ? `${props.limit} more can be added` : 'remove one to add another'}`
+                    : `An entry can have up to ${FILES_PER_ENTRY} files`,
+            );
         else next.push(f);
     }
     if (next.length !== files.value.length) files.value = next;

@@ -12,7 +12,7 @@ class PdpSkillCriterionProgressRepository
         return PdpSkillCriterionProgress::query()
             ->where('pdp_skill_id', $skillId)
             ->where('criterion_index', $index)
-            ->with(['user:id,name,email', 'files'])
+            ->with(['user:id,name,email', 'returnedBy:id,name', 'files'])
             ->orderBy('created_at')
             ->get();
     }
@@ -49,18 +49,20 @@ class PdpSkillCriterionProgressRepository
         $entry->approved = true;
         $entry->status = 'approved';
         $entry->save();
-        return $entry->fresh()->load('user:id,name,email');
+        return $entry->fresh()->load(['user:id,name,email', 'returnedBy:id,name']);
     }
 
-    public function setCuratorComment(PdpSkillCriterionProgress $entry, ?string $comment): PdpSkillCriterionProgress
+    public function setCuratorComment(PdpSkillCriterionProgress $entry, ?string $comment, ?int $byUserId = null): PdpSkillCriterionProgress
     {
         $entry->curator_comment = ($comment !== null && $comment !== '') ? $comment : null;
-        // Set status to rejected when curator comments
+        // A comment returns the entry to the owner: who and when are shown with it
         if ($comment !== null && $comment !== '') {
             $entry->status = 'rejected';
+            $entry->returned_by = $byUserId;
+            $entry->returned_at = now();
         }
         $entry->save();
-        return $entry->fresh()->load('user:id,name,email');
+        return $entry->fresh()->load(['user:id,name,email', 'returnedBy:id,name']);
     }
 
     public function updateNote(PdpSkillCriterionProgress $entry, string $note): PdpSkillCriterionProgress
@@ -71,7 +73,7 @@ class PdpSkillCriterionProgressRepository
             $entry->status = 'pending';
         }
         $entry->save();
-        return $entry->fresh()->load('user:id,name,email');
+        return $entry->fresh()->load(['user:id,name,email', 'returnedBy:id,name']);
     }
 
     public function distinctApprovedCountBySkill(int $skillId): int

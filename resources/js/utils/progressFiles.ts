@@ -118,11 +118,13 @@ export async function uploadEntryFile(
     index: number,
     entryId: number,
     file: File,
+    /** Keep a returned entry returned (it is resubmitted with its text later) */
+    hold = false,
 ): Promise<ProgressFile> {
     const body = new FormData();
     body.append('file', file);
     const res = await fetch(
-        `/pdps/${pdpId}/skills/${skillId}/criteria/${index}/progress/${entryId}/files.json`,
+        `/pdps/${pdpId}/skills/${skillId}/criteria/${index}/progress/${entryId}/files.json${hold ? '?hold=1' : ''}`,
         {
             method: 'POST',
             credentials: 'same-origin',
@@ -138,15 +140,46 @@ export async function uploadEntryFile(
     return res.json();
 }
 
-export async function deleteEntryFile(fileId: number): Promise<void> {
-    const res = await fetch(`/progress-files/${fileId}.json`, {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-XSRF-TOKEN': xsrf(),
+export async function deleteEntryFile(
+    fileId: number,
+    hold = false,
+): Promise<void> {
+    const res = await fetch(
+        `/progress-files/${fileId}.json${hold ? '?hold=1' : ''}`,
+        {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': xsrf(),
+            },
         },
-    });
+    );
+    if (!res.ok) throw new Error(await errorText(res));
+}
+
+/** Saves the owner's new text of an entry; a returned entry goes back to the mentor */
+export async function patchEntryNote(
+    pdpId: number,
+    skillId: number,
+    index: number,
+    entryId: number,
+    note: string,
+): Promise<void> {
+    const res = await fetch(
+        `/pdps/${pdpId}/skills/${skillId}/criteria/${index}/progress/${entryId}.json`,
+        {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': xsrf(),
+            },
+            body: JSON.stringify({ note }),
+        },
+    );
     if (!res.ok) throw new Error(await errorText(res));
 }

@@ -398,7 +398,7 @@ class PdpSkillService
         $skill->save();
     }
 
-    public function setProgressCuratorComment(PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry, ?string $comment): PdpSkillCriterionProgress
+    public function setProgressCuratorComment(PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry, ?string $comment, ?int $byUserId = null): PdpSkillCriterionProgress
     {
         $items = $this->parseCriteriaItems((string)($skill->criteria ?? ''));
         $this->assertIndex($index, $items);
@@ -407,7 +407,7 @@ class PdpSkillService
             abort(403, 'Entry does not belong to the specified criterion');
         }
 
-        return $this->progressRepo->setCuratorComment($entry, $comment);
+        return $this->progressRepo->setCuratorComment($entry, $comment, $byUserId);
     }
 
     public function updateProgressNote(PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry, string $note): PdpSkillCriterionProgress
