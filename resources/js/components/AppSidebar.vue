@@ -30,12 +30,12 @@ import {
     List,
     Settings,
     Shield,
-    Users,
 } from 'lucide-vue-next';
 import { computed, onMounted, ref } from 'vue';
 import AppLogo from './AppLogo.vue';
 
-// Mentees List is shown to mentors only. Cached per tab so the item does not flicker on navigation.
+// Mentors only have entries to approve (the PDP List badge). Cached per tab so the
+// badge does not flicker on navigation.
 const CURATOR_STATUS_CACHE_KEY = 'pdp:is_curator';
 
 function readCuratorStatusCache(): boolean {
@@ -75,20 +75,12 @@ const mainNavItems = computed<NavItem[]>(() => {
         {
             // Entries waiting for my approval as a mentor; 0 hides the badge
             title: 'PDP List',
-            href: '/pdps',
+            // With entries waiting, straight to them (the Mentees tab starts with them)
+            href: pendingApprovalsCount.value ? '/pdps?tab=mentees' : '/pdps',
             icon: List,
             badge: pendingApprovalsCount.value,
         },
     ];
-
-    // Until PDP List has its Mentees tab (task 6.2), mentors open their mentees here
-    if (isCurator.value) {
-        items.push({
-            title: 'Mentees List',
-            href: '/curator/mentees',
-            icon: Users,
-        });
-    }
 
     items.push({
         title: 'Skill Templates',

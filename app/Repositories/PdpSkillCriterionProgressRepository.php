@@ -145,7 +145,7 @@ class PdpSkillCriterionProgressRepository
                 'users.email as owner_email',
             ])
             ->orderBy('pdp_skill_criterion_progress.created_at')
-            ->limit(100)
+            // No cap: the list must hold every entry the badge counts
             ->get();
     }
 

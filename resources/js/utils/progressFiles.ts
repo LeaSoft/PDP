@@ -213,3 +213,28 @@ export async function returnEntry(
             status: res.status,
         });
 }
+
+/** The mentor approves an entry: it goes to the annex */
+export async function approveEntry(
+    pdpId: number,
+    skillId: number,
+    index: number,
+    entryId: number,
+): Promise<void> {
+    const res = await fetch(
+        `/pdps/${pdpId}/skills/${skillId}/criteria/${index}/progress/${entryId}/approve.json`,
+        {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': xsrf(),
+            },
+        },
+    );
+    if (!res.ok)
+        throw Object.assign(new Error(await errorText(res)), {
+            status: res.status,
+        });
+}
