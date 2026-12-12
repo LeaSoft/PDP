@@ -179,9 +179,14 @@ class PdpSkillController extends Controller
 
     public function deleteProgress(Request $request, Pdp $pdp, PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry)
     {
-        // Only PDP owner can delete progress entries
-        abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        // Only the PDP owner, only their own entry, on an open PDP, and only while it is
+        // not approved: an approved entry is part of the annex and stays
+        $me = (int) $request->user()->id;
+        abort_unless((int) $pdp->user_id === $me && ! $pdp->is_draft, Response::HTTP_FORBIDDEN);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
+        abort_unless((int) $entry->user_id === $me, Response::HTTP_FORBIDDEN);
+        abort_if($pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed');
+        // (approval is checked again under a lock in the service: the mentor may approve meanwhile)
 
         $this->service->deleteProgress($skill, $index, $entry);
         return response()->noContent();
@@ -245,9 +250,12 @@ class PdpSkillController extends Controller
 
     public function updateProgressNote(Request $request, Pdp $pdp, PdpSkill $skill, int $index, PdpSkillCriterionProgress $entry)
     {
-        // Only PDP owner can edit their progress entry note
-        abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        // Only the PDP owner, their own entry, on an open PDP (as for deleting it)
+        $me = (int) $request->user()->id;
+        abort_unless((int) $pdp->user_id === $me && ! $pdp->is_draft, Response::HTTP_FORBIDDEN);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
+        abort_unless((int) $entry->user_id === $me, Response::HTTP_FORBIDDEN);
+        abort_if($pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed');
 
         $data = $request->validate([
             'note' => ['required','string'],
