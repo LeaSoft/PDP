@@ -4,7 +4,10 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { Head } from '@inertiajs/vue3';
 import { fetchJson } from '@/lib/csrf';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
-import { ChevronDown, ChevronRight, Check, X, MessageSquare } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight, Check, Undo2 } from 'lucide-vue-next';
+import EntryFiles from '@/components/pdps/EntryFiles.vue';
+import ReturnEntryModal, { type EntryToReturn } from '@/components/pdps/ReturnEntryModal.vue';
+import type { ProgressFile } from '@/utils/progressFiles';
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 
 interface Mentee {
@@ -20,6 +23,7 @@ interface PendingApproval {
     skill: { id: number; name: string };
     criterion: { index: number; text: string };
     note: string;
+    files?: ProgressFile[];
     status: 'pending' | 'rejected' | 'approved';
     curator_comment?: string;
     created_at: string;
@@ -33,8 +37,9 @@ const loading = ref(false);
 const loadingApprovals = ref(false);
 const error = ref('');
 const processingApproval = ref<number | null>(null);
-const commentingApproval = ref<number | null>(null);
-const commentText = ref<Record<number, string>>({});
+// "Return the entry": the mentor says what should be changed (ReturnEntryModal)
+const returnOpen = ref(false);
+const returnTarget = ref<EntryToReturn | null>(null);
 
 const { refreshPendingApprovalsCount } = usePendingApprovalsCount();
 
@@ -206,57 +211,26 @@ async function approveProgress(approval: PendingApproval) {
     }
 }
 
-function toggleComment(approvalId: number) {
-    if (commentingApproval.value === approvalId) {
-        commentingApproval.value = null;
-    } else {
-        commentingApproval.value = approvalId;
-        if (!commentText.value[approvalId]) {
-            commentText.value[approvalId] = '';
-        }
-    }
+function openReturn(approval: PendingApproval) {
+    returnTarget.value = {
+        id: approval.id,
+        note: approval.note,
+        files: approval.files,
+        author: approval.owner?.name,
+        pdpId: approval.pdp.id,
+        skillId: approval.skill.id,
+        skill: approval.skill.name,
+        index: approval.criterion.index,
+        criterion: approval.criterion.text,
+    };
+    returnOpen.value = true;
 }
 
-async function submitComment(approval: PendingApproval) {
-    const comment = commentText.value[approval.id]?.trim();
-    if (!comment) {
-        notifyError('Comment cannot be empty');
-        return;
-    }
-
-    processingApproval.value = approval.id;
-    try {
-        await fetchJson(
-            `/pdps/${approval.pdp.id}/skills/${approval.skill.id}/criteria/${approval.criterion.index}/progress/${approval.id}/comment.json`,
-            {
-                method: 'PATCH',
-                body: JSON.stringify({ comment }),
-            }
-        );
-        notifySuccess('Feedback sent - status changed to rejected');
-        commentText.value[approval.id] = '';
-        commentingApproval.value = null;
-        // Reload to show rejected status
-        await loadPendingApprovals(selectedUserId.value!);
-        await loadMentees(); // Refresh counts
-        await refreshPendingApprovalsCount(); // Refresh sidebar badge
-    } catch (e: any) {
-        notifyError(e?.message || 'Failed to add comment');
-    } finally {
-        processingApproval.value = null;
-    }
-}
-
-async function rejectProgress(approval: PendingApproval) {
-    // Rejection is done via comment
-    const comment = commentText.value[approval.id]?.trim();
-    if (!comment) {
-        notifyError('Please add a comment explaining the rejection');
-        commentingApproval.value = approval.id;
-        return;
-    }
-
-    await submitComment(approval);
+// Returned (or gone meanwhile): the list, the counts and the sidebar badge follow
+async function onReturned() {
+    if (selectedUserId.value) await loadPendingApprovals(selectedUserId.value);
+    await loadMentees();
+    await refreshPendingApprovalsCount();
 }
 
 onMounted(() => {
@@ -436,6 +410,10 @@ onMounted(() => {
                                                         >User note:</span
                                                     >
                                                     {{ approval.note }}
+                                                    <EntryFiles
+                                                        :files="approval.files ?? []"
+                                                        :caption="approval.owner?.name ?? undefined"
+                                                    />
                                                 </div>
 
                                                 <div
@@ -447,19 +425,6 @@ onMounted(() => {
                                                             approval.created_at,
                                                         )
                                                     }}
-                                                </div>
-
-                                                <!-- Comment input (when toggled) -->
-                                                <div
-                                                    v-if="commentingApproval === approval.id"
-                                                    class="mb-3"
-                                                >
-                                                    <textarea
-                                                        v-model="commentText[approval.id]"
-                                                        placeholder="Add your comment..."
-                                                        class="w-full rounded border p-2 text-sm"
-                                                        rows="3"
-                                                    ></textarea>
                                                 </div>
 
                                                 <!-- Action buttons -->
@@ -474,32 +439,17 @@ onMounted(() => {
                                                         Approve
                                                     </button>
 
-                                                    <!-- Comment/Reject button -->
+                                                    <!-- Return: what should be changed -->
                                                     <button
-                                                        v-if="commentingApproval !== approval.id"
-                                                        @click="toggleComment(approval.id)"
-                                                        class="flex items-center gap-1 rounded border px-3 py-1.5 text-xs hover:bg-muted"
+                                                        type="button"
+                                                        :disabled="processingApproval === approval.id"
+                                                        class="flex items-center gap-1 rounded border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                                                        data-test="mentee-return"
+                                                        @click="openReturn(approval)"
                                                     >
-                                                        <MessageSquare class="h-3 w-3" />
-                                                        Comment
+                                                        <Undo2 class="h-3 w-3" />
+                                                        Return
                                                     </button>
-
-                                                    <!-- Submit comment button (when comment box is open) -->
-                                                    <template v-else>
-                                                        <button
-                                                            @click="submitComment(approval)"
-                                                            :disabled="processingApproval === approval.id"
-                                                            class="flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                                                        >
-                                                            Send Comment
-                                                        </button>
-                                                        <button
-                                                            @click="toggleComment(approval.id)"
-                                                            class="flex items-center gap-1 rounded border px-3 py-1.5 text-xs hover:bg-muted"
-                                                        >
-                                                            Cancel
-                                                        </button>
-                                                    </template>
 
                                                     <!-- Open in PDP link -->
                                                     <a
@@ -519,5 +469,10 @@ onMounted(() => {
                 </div>
             </div>
         </div>
+        <ReturnEntryModal
+            v-model:open="returnOpen"
+            :entry="returnTarget"
+            @returned="onReturned"
+        />
     </AppLayout>
 </template>

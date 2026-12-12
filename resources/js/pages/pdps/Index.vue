@@ -11,6 +11,9 @@ import PdpMentorsBar from '@/components/pdps/PdpMentorsBar.vue';
 import PdpsLists from '@/components/pdps/PdpsLists.vue';
 import ResubmitEntryModal from '@/components/pdps/ResubmitEntryModal.vue';
 import ReturnedNote from '@/components/pdps/ReturnedNote.vue';
+import ReturnEntryModal, {
+    type EntryToReturn,
+} from '@/components/pdps/ReturnEntryModal.vue';
 import { confirmDialog } from '@/composables/useConfirm';
 import { useEscapableModal } from '@/composables/useEscapableModal';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
@@ -451,8 +454,6 @@ const progressState = reactive<{
     uploadingFor: number | null;
     removingFileId: number | null;
     loading: boolean;
-    editingCommentId: number | null;
-    commentDrafts: Record<number, string>;
 }>({
     pdp_id: 0,
     skill_id: 0,
@@ -467,8 +468,6 @@ const progressState = reactive<{
     uploadingFor: null,
     removingFileId: null,
     loading: false,
-    editingCommentId: null,
-    commentDrafts: {},
 });
 
 function closeProgressModal() {
@@ -561,15 +560,6 @@ async function loadProgressEntries() {
             `/pdps/${progressState.pdp_id}/skills/${progressState.skill_id}/criteria/${progressState.index}/progress.json`,
         );
         progressState.entries = data.entries || [];
-        progressState.editingCommentId = null;
-        progressState.commentDrafts = {};
-        for (const it of progressState.entries) {
-            if (it && typeof it.id === 'number') {
-                progressState.commentDrafts[it.id] = String(
-                    it.curator_comment || '',
-                );
-            }
-        }
         // keep text from server in case updated
         if (data.criterion?.text) progressState.text = data.criterion.text;
     } catch (e: any) {
@@ -767,39 +757,27 @@ async function toggleCriterionDone(s: PdpSkill, index: number, done: boolean) {
         notifySuccess('Skill done · moved to the bottom of the list');
 }
 
-async function saveCuratorComment(id: number) {
-    try {
-        const comment = (progressState.commentDrafts[id] || '').trim();
-        // Returning needs a reason: the owner has to know what to change
-        if (!comment) {
-            notifyError(
-                'Write what should be changed before returning the entry',
-            );
-            return;
-        }
-        await http(
-            `/pdps/${progressState.pdp_id}/skills/${progressState.skill_id}/criteria/${progressState.index}/progress/${id}/comment.json`,
-            {
-                method: 'PATCH',
-                body: JSON.stringify({ comment }),
-            },
-        );
-        progressState.editingCommentId = null;
-        await loadProgressEntries();
-        // The comment returns the entry (status rejected): update the approvals badge
-        await refreshPendingApprovalsCount();
-        notifySuccess('Entry returned · the owner sees your comment');
-    } catch (e: any) {
-        notifyError('Failed to save comment: ' + (e?.message || 'Error'));
-    }
+// "Return the entry" (ReturnEntryModal): the mentor says what should be changed
+const returnOpen = ref(false);
+const returnTarget = ref<EntryToReturn | null>(null);
+function openReturn(e: ProgressEntry) {
+    returnTarget.value = {
+        id: e.id,
+        note: e.note,
+        files: e.files,
+        author: e.user?.name,
+        pdpId: progressState.pdp_id,
+        skillId: progressState.skill_id,
+        skill: progressState.skill,
+        index: progressState.index,
+        criterion: progressState.text,
+    };
+    returnOpen.value = true;
 }
-
-function editCommentFor(id: number) {
-    progressState.editingCommentId = id;
-}
-
-function cancelEditComment() {
-    progressState.editingCommentId = null;
+async function onReturned() {
+    await loadProgressEntries();
+    // The entry left the approvals queue: update the badge
+    await refreshPendingApprovalsCount();
 }
 
 // "Edit and resubmit" a returned entry (ResubmitEntryModal)
@@ -2304,19 +2282,19 @@ async function refreshUnseen() {
                                                     approveProgressEntry(e.id)
                                                 "
                                             >
-                                                ✓ Approve
+                                                Approve
                                             </button>
                                             <button
                                                 v-if="
                                                     e.status === 'pending' &&
                                                     canReviewEntries
                                                 "
-                                                class="rounded-md border border-amber-400 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 dark:border-amber-600 dark:text-amber-200 dark:hover:bg-amber-950/40"
+                                                class="rounded-md border bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
                                                 title="Return the entry to the owner with a comment on what to change"
                                                 data-test="entry-return"
-                                                @click="editCommentFor(e.id)"
+                                                @click="openReturn(e)"
                                             >
-                                                ↩ Return
+                                                Return
                                             </button>
                                             <button
                                                 v-if="canDeleteEntry(e)"
@@ -2395,45 +2373,8 @@ async function refreshUnseen() {
                                         />
                                     </label>
 
-                                    <div
-                                        v-if="
-                                            progressState.editingCommentId ===
-                                                e.id && canReviewEntries
-                                        "
-                                        class="mt-2"
-                                    >
-                                        <textarea
-                                            v-model="
-                                                progressState.commentDrafts[
-                                                    e.id
-                                                ]
-                                            "
-                                            rows="2"
-                                            class="w-full rounded-md border bg-transparent px-2 py-1 text-sm"
-                                            aria-label="What should be changed"
-                                            placeholder="What should be changed? The owner sees this next to the entry and can edit and resubmit it."
-                                        ></textarea>
-                                        <div
-                                            class="mt-1 flex justify-end gap-1"
-                                        >
-                                            <button
-                                                class="rounded-md border px-2.5 py-1 text-xs hover:bg-muted"
-                                                @click="cancelEditComment"
-                                            >
-                                                Cancel
-                                            </button>
-                                            <button
-                                                class="rounded-md bg-amber-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500"
-                                                @click="
-                                                    saveCuratorComment(e.id)
-                                                "
-                                            >
-                                                Return to the owner
-                                            </button>
-                                        </div>
-                                    </div>
                                     <ReturnedNote
-                                        v-else-if="e.curator_comment"
+                                        v-if="e.curator_comment"
                                         class="mt-2"
                                         :comment="e.curator_comment"
                                         :by="e.returned_by?.name"
@@ -2541,6 +2482,11 @@ async function refreshUnseen() {
                     </div>
                 </div>
             </div>
+            <ReturnEntryModal
+                v-model:open="returnOpen"
+                :entry="returnTarget"
+                @returned="onReturned"
+            />
             <ResubmitEntryModal
                 v-model:open="resubmitOpen"
                 :entry="resubmitEntry"

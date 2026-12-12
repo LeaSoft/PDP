@@ -183,3 +183,33 @@ export async function patchEntryNote(
     );
     if (!res.ok) throw new Error(await errorText(res));
 }
+
+/** The mentor returns an entry to its author with what should be changed */
+export async function returnEntry(
+    pdpId: number,
+    skillId: number,
+    index: number,
+    entryId: number,
+    comment: string,
+): Promise<void> {
+    const res = await fetch(
+        `/pdps/${pdpId}/skills/${skillId}/criteria/${index}/progress/${entryId}/comment.json`,
+        {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': xsrf(),
+            },
+            body: JSON.stringify({ comment }),
+        },
+    );
+    if (!res.ok)
+        // The status tells a lasting refusal (4xx: approved, returned or deleted
+        // meanwhile) from one worth retrying
+        throw Object.assign(new Error(await errorText(res)), {
+            status: res.status,
+        });
+}
