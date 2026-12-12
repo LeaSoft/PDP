@@ -19,6 +19,8 @@ export const FILE_EXTENSIONS = [
     'csv',
     'txt',
     'json',
+    'html',
+    'htm',
     'zip',
     'mp4',
     'mov',
@@ -33,6 +35,28 @@ export interface ProgressFile {
     size: number;
     url: string;
     is_image: boolean;
+    /** An HTML report: opens at `${url}/view`, sandboxed */
+    is_html?: boolean;
+    /** A real PDF: opens in a new tab */
+    is_pdf?: boolean;
+    /** JSON or plain text: opens in a new tab as text */
+    is_text?: boolean;
+}
+
+/** Where a click on a file that isn't an image goes, and whether in a new tab */
+export function fileLink(f: ProgressFile): { href: string; tab: boolean } {
+    // The same order as the server (PdpProgressFileController::show): the content first
+    if (f.is_pdf || f.is_text) return { href: f.url, tab: true };
+    if (f.is_html) return { href: `${f.url}/view`, tab: true };
+    return { href: `${f.url}?download=1`, tab: false };
+}
+
+/** Shown with an entry's files in the image viewer: "Helen · 2026-11-03 14:00" */
+export function entryCaption(
+    author: string | null | undefined,
+    when: string,
+): string {
+    return `${author || 'Deleted user'} · ${when}`;
 }
 
 export function fileExt(name: string): string {

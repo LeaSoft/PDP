@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import EntryFiles from '@/components/pdps/EntryFiles.vue'
 import { formatKyivDateTime } from '@/utils/date'
+import { entryCaption } from '@/utils/progressFiles'
 
 type Pdp = {
   id: number
@@ -89,7 +90,7 @@ const pendingTotal = computed(() => (props.pending ?? []).reduce((n, p) => n + p
                 <div v-for="e in c.entries" :key="e.id" class="rounded-md bg-muted/40 px-3 py-2 text-sm">
                   <div class="mb-1 text-[11px] text-muted-foreground">{{ formatKyivDateTime(e.created_at) }}<span v-if="e.user"> · {{ e.user.name }}</span></div>
                   <div class="whitespace-pre-line">{{ e.note }}</div>
-                  <EntryFiles :files="e.files ?? []" />
+                  <EntryFiles :files="e.files ?? []" :caption="entryCaption(e.user?.name, formatKyivDateTime(e.created_at))" />
                 </div>
               </div>
               <div v-else class="mt-1 text-sm text-muted-foreground">No approved entries.</div>
