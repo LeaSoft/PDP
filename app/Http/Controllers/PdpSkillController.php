@@ -225,12 +225,15 @@ class PdpSkillController extends Controller
         abort_if($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
         abort_unless($pdp->curators()->where('user_id', $request->user()->id)->exists(), Response::HTTP_FORBIDDEN);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
+        // Only an entry waiting for approval is returned, and with a reason, on an open PDP
+        abort_if($pdp->isFinalized(), Response::HTTP_FORBIDDEN, 'The PDP is closed');
+        abort_unless($entry->status === 'pending', Response::HTTP_UNPROCESSABLE_ENTITY, 'The entry is not waiting for approval');
 
         $data = $request->validate([
-            'comment' => ['nullable','string'],
-        ]);
+            'comment' => ['required','string'],
+        ], ['comment.required' => 'Write what should be changed']);
 
-        $entry = $this->service->setProgressCuratorComment($skill, $index, $entry, $data['comment'] ?? null);
+        $entry = $this->service->setProgressCuratorComment($skill, $index, $entry, $data['comment'] ?? null, (int) $request->user()->id);
 
         // Send notification to PDP owner
         $userId = $pdp->user_id;

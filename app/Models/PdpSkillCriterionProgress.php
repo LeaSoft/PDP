@@ -21,7 +21,11 @@ class PdpSkillCriterionProgress extends Model
         'approved',
         'curator_comment',
         'status',
+        'returned_by',
+        'returned_at',
     ];
+
+    protected $casts = ['returned_at' => 'datetime'];
 
     public function skill(): BelongsTo
     {
@@ -31,6 +35,12 @@ class PdpSkillCriterionProgress extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The mentor who returned the entry to the owner (with curator_comment) */
+    public function returnedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'returned_by');
     }
 
     /** Images and files attached to the entry */

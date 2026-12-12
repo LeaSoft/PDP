@@ -9,6 +9,8 @@ import PdpFormModal from '@/components/pdps/modals/PdpFormModal.vue';
 import SkillFormModal from '@/components/pdps/modals/SkillFormModal.vue';
 import PdpMentorsBar from '@/components/pdps/PdpMentorsBar.vue';
 import PdpsLists from '@/components/pdps/PdpsLists.vue';
+import ResubmitEntryModal from '@/components/pdps/ResubmitEntryModal.vue';
+import ReturnedNote from '@/components/pdps/ReturnedNote.vue';
 import { confirmDialog } from '@/composables/useConfirm';
 import { useEscapableModal } from '@/composables/useEscapableModal';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
@@ -425,6 +427,9 @@ type ProgressEntry = {
     status?: 'pending' | 'approved' | 'rejected';
     created_at: string;
     curator_comment?: string | null;
+    /** Who returned it and when (the mentor's comment) */
+    returned_by?: { id: number; name: string } | null;
+    returned_at?: string | null;
     user?: { id: number; name: string; email: string };
     files?: ProgressFile[];
 };
@@ -448,8 +453,6 @@ const progressState = reactive<{
     loading: boolean;
     editingCommentId: number | null;
     commentDrafts: Record<number, string>;
-    editingNoteId: number | null;
-    noteDrafts: Record<number, string>;
 }>({
     pdp_id: 0,
     skill_id: 0,
@@ -466,8 +469,6 @@ const progressState = reactive<{
     loading: false,
     editingCommentId: null,
     commentDrafts: {},
-    editingNoteId: null,
-    noteDrafts: {},
 });
 
 function closeProgressModal() {
@@ -562,14 +563,11 @@ async function loadProgressEntries() {
         progressState.entries = data.entries || [];
         progressState.editingCommentId = null;
         progressState.commentDrafts = {};
-        progressState.editingNoteId = null;
-        progressState.noteDrafts = {};
         for (const it of progressState.entries) {
             if (it && typeof it.id === 'number') {
                 progressState.commentDrafts[it.id] = String(
                     it.curator_comment || '',
                 );
-                progressState.noteDrafts[it.id] = String(it.note || '');
             }
         }
         // keep text from server in case updated
@@ -804,33 +802,12 @@ function cancelEditComment() {
     progressState.editingCommentId = null;
 }
 
-async function saveOwnerNote(id: number) {
-    try {
-        const note = (progressState.noteDrafts[id] || '').trim();
-        if (!note) {
-            notifyError('Note cannot be empty');
-            return;
-        }
-        await http(
-            `/pdps/${progressState.pdp_id}/skills/${progressState.skill_id}/criteria/${progressState.index}/progress/${id}.json`,
-            {
-                method: 'PATCH',
-                body: JSON.stringify({ note }),
-            },
-        );
-        progressState.editingNoteId = null;
-        await loadProgressEntries();
-    } catch (e: any) {
-        notifyError('Failed to save entry: ' + (e?.message || 'Error'));
-    }
-}
-
-function editNoteFor(id: number) {
-    progressState.editingNoteId = id;
-}
-
-function cancelEditNote() {
-    progressState.editingNoteId = null;
+// "Edit and resubmit" a returned entry (ResubmitEntryModal)
+const resubmitOpen = ref(false);
+const resubmitEntry = ref<ProgressEntry | null>(null);
+function openResubmit(e: ProgressEntry) {
+    resubmitEntry.value = e;
+    resubmitOpen.value = true;
 }
 
 async function approveProgressEntry(id: number) {
@@ -2342,18 +2319,6 @@ async function refreshUnseen() {
                                                 ↩ Return
                                             </button>
                                             <button
-                                                v-if="
-                                                    e.status === 'rejected' &&
-                                                    canWriteEntries
-                                                "
-                                                class="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                aria-label="Edit entry"
-                                                title="Edit entry"
-                                                @click="editNoteFor(e.id)"
-                                            >
-                                                <Pencil class="size-3.5" />
-                                            </button>
-                                            <button
                                                 v-if="canDeleteEntry(e)"
                                                 class="grid size-7 place-items-center rounded-md text-destructive hover:bg-destructive/10"
                                                 aria-label="Delete entry"
@@ -2366,40 +2331,6 @@ async function refreshUnseen() {
                                         </div>
                                     </div>
                                     <div
-                                        v-if="
-                                            progressState.editingNoteId ===
-                                                e.id && canWriteEntries
-                                        "
-                                        class="mt-2"
-                                    >
-                                        <textarea
-                                            v-model="
-                                                progressState.noteDrafts[e.id]
-                                            "
-                                            rows="3"
-                                            class="w-full rounded-md border bg-transparent px-2 py-1 text-sm"
-                                            aria-label="Your entry"
-                                            placeholder="Update your entry"
-                                        ></textarea>
-                                        <div
-                                            class="mt-1 flex justify-end gap-1"
-                                        >
-                                            <button
-                                                class="rounded-md border px-2.5 py-1 text-xs hover:bg-muted"
-                                                @click="cancelEditNote"
-                                            >
-                                                Cancel
-                                            </button>
-                                            <button
-                                                class="rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground hover:opacity-90"
-                                                @click="saveOwnerNote(e.id)"
-                                            >
-                                                Save
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div
-                                        v-else
                                         class="mt-0.5 text-sm whitespace-pre-line"
                                     >
                                         {{ e.note }}
@@ -2417,7 +2348,7 @@ async function refreshUnseen() {
                                         "
                                         :can-remove="
                                             canWriteEntries &&
-                                            e.status !== 'approved'
+                                            e.status === 'pending'
                                         "
                                         :removing-id="
                                             progressState.removingFileId
@@ -2427,7 +2358,7 @@ async function refreshUnseen() {
                                     <label
                                         v-if="
                                             canWriteEntries &&
-                                            e.status !== 'approved'
+                                            e.status === 'pending'
                                         "
                                         class="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-primary hover:underline has-[:disabled]:cursor-wait has-[:disabled]:opacity-60"
                                         data-test="entry-add-files"
@@ -2501,19 +2432,31 @@ async function refreshUnseen() {
                                             </button>
                                         </div>
                                     </div>
-                                    <div
+                                    <ReturnedNote
                                         v-else-if="e.curator_comment"
-                                        class="mt-2 rounded-md bg-muted/50 px-2 py-1 text-xs"
+                                        class="mt-2"
+                                        :comment="e.curator_comment"
+                                        :by="e.returned_by?.name"
+                                        :at="e.returned_at"
+                                        :active="e.status === 'rejected'"
+                                    />
+                                    <button
+                                        v-if="
+                                            e.status === 'rejected' &&
+                                            canWriteEntries &&
+                                            e.user?.id === me?.id
+                                        "
+                                        type="button"
+                                        class="mt-2 inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                                        data-test="entry-resubmit"
+                                        @click="openResubmit(e)"
                                     >
-                                        <div
-                                            class="mb-0.5 text-[10px] text-muted-foreground"
-                                        >
-                                            Mentor comment
-                                        </div>
-                                        <div class="whitespace-pre-line">
-                                            {{ e.curator_comment }}
-                                        </div>
-                                    </div>
+                                        <Pencil
+                                            class="size-3.5"
+                                            aria-hidden="true"
+                                        />
+                                        Edit and resubmit
+                                    </button>
                                 </li>
                             </ul>
                         </div>
@@ -2598,6 +2541,15 @@ async function refreshUnseen() {
                     </div>
                 </div>
             </div>
+            <ResubmitEntryModal
+                v-model:open="resubmitOpen"
+                :entry="resubmitEntry"
+                :skill="progressState.skill"
+                :pdp-id="progressState.pdp_id"
+                :skill-id="progressState.skill_id"
+                :index="progressState.index"
+                @changed="loadProgressEntries"
+            />
         </div>
     </AppLayout>
 </template>

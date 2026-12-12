@@ -188,6 +188,16 @@ class ProgressFilesTest extends TestCase
         $this->actingAs($this->owner)->deleteJson('/progress-files/'.$id.'.json')->assertNoContent();
         $this->assertSame('pending', $this->entry->fresh()->status);
 
+        // "Edit and resubmit" holds it returned while changing files; the text sends it
+        PdpSkillCriterionProgress::query()->whereKey($this->entry->id)->update(['status' => 'rejected']);
+        $held = $this->actingAs($this->owner)->post(
+            "/pdps/{$this->pdp->id}/skills/{$this->skill->id}/criteria/0/progress/{$this->entry->id}/files.json?hold=1",
+            ['file' => UploadedFile::fake()->image('plan.png')],
+            ['Accept' => 'application/json'],
+        )->assertCreated()->json('id');
+        $this->actingAs($this->owner)->deleteJson('/progress-files/'.$held.'.json?hold=1')->assertNoContent();
+        $this->assertSame('rejected', $this->entry->fresh()->status);
+
         // A refused upload changes nothing
         PdpSkillCriterionProgress::query()->whereKey($this->entry->id)->update(['status' => 'rejected']);
         $this->upload($this->owner, UploadedFile::fake()->create('run.php', 1))->assertStatus(422);
