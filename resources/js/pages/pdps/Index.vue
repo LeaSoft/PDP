@@ -22,6 +22,7 @@ import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
 import {
     deleteEntryFile,
+    entryCaption,
     FILE_ACCEPT,
     fileProblem,
     FILES_PER_ENTRY,
@@ -2389,6 +2390,14 @@ async function refreshUnseen() {
 
                                     <EntryFiles
                                         :files="e.files ?? []"
+                                        :caption="
+                                            entryCaption(
+                                                e.user?.name,
+                                                formatKyivDateTime(
+                                                    e.created_at,
+                                                ),
+                                            )
+                                        "
                                         :can-remove="
                                             canWriteEntries &&
                                             e.status !== 'approved'

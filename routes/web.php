@@ -117,6 +117,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Images and files of a progress entry
     Route::post('/pdps/{pdp}/skills/{skill}/criteria/{index}/progress/{entry}/files.json', [PdpProgressFileController::class, 'store'])->whereNumber('index')->whereNumber('entry')->middleware('throttle:60,1');
     Route::get('/progress-files/{file}', [PdpProgressFileController::class, 'show'])->whereNumber('file');
+    Route::get('/progress-files/{file}/view', [PdpProgressFileController::class, 'view'])->whereNumber('file');
     Route::delete('/progress-files/{file}.json', [PdpProgressFileController::class, 'destroy'])->whereNumber('file');
 
     // Annex JSON (document-like view)

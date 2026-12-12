@@ -12,7 +12,7 @@ class PdpProgressFile extends Model
 
     protected $hidden = ['path', 'user_id', 'progress_id', 'updated_at'];
 
-    protected $appends = ['url', 'is_image'];
+    protected $appends = ['url', 'is_image', 'is_html', 'is_pdf', 'is_text'];
 
     protected $casts = ['size' => 'integer'];
 
@@ -32,5 +32,23 @@ class PdpProgressFile extends Model
     public function getIsImageAttribute(): bool
     {
         return in_array($this->mime, self::INLINE_IMAGES, true);
+    }
+
+    /** A real PDF (by its content, not the name): opened in the browser's PDF viewer. */
+    public function getIsPdfAttribute(): bool
+    {
+        return $this->mime === 'application/pdf';
+    }
+
+    /** JSON or plain text: opened in a tab as text (never run, whatever it holds). */
+    public function getIsTextAttribute(): bool
+    {
+        return in_array(strtolower(pathinfo($this->name, PATHINFO_EXTENSION)), ['json', 'txt'], true);
+    }
+
+    /** An HTML report: opened in the browser, sandboxed (PdpProgressFileController::show). */
+    public function getIsHtmlAttribute(): bool
+    {
+        return in_array(strtolower(pathinfo($this->name, PATHINFO_EXTENSION)), ['html', 'htm'], true);
     }
 }
