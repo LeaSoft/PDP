@@ -20,6 +20,7 @@ import { notifyError, notifySuccess } from '@/composables/useNotify';
 import { getJsPdfCtor } from '@/composables/usePdfExport';
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { jsonErrorMessage } from '@/lib/csrf';
 import { parseCriteriaItems, type CriterionLink } from '@/utils/criteria';
 import { formatKyivDate, formatKyivDateTime } from '@/utils/date';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
@@ -977,11 +978,17 @@ async function loadAnnex(pdpId: number) {
     if (mine === annexSeq) annex.value = data;
 }
 
+// "Middle QA/QC Engineer Hard Skills" → "Middle_QA_QC_Engineer_Hard_Skills";
+// letters of any language stay, anything else becomes one "_"
 function filenameSafe(input: string): string {
-    return (input || 'PDP')
-        .replace(/[^\w\-\s]+/g, '')
-        .replace(/\s+/g, '_')
-        .slice(0, 60);
+    const safe = (input || '')
+        .normalize('NFC')
+        // \p{M}: vowel signs and other marks of Hindi, Thai, Arabic… stay too
+        .replace(/[^\p{L}\p{M}\p{N}-]+/gu, '_')
+        .replace(/^_+|_+$/g, '');
+    // Cut by characters, not UTF-16 units: no half a character at the end
+    const cut = Array.from(safe).slice(0, 80).join('').replace(/_+$/, '');
+    return cut || 'PDP';
 }
 
 // Build a PDF document for the current Annex data (using jsPDF)
@@ -1157,50 +1164,54 @@ async function buildAnnexPdf(JsPDFCtor: any, data: any) {
     return doc;
 }
 
+// "Download Annex" (the header and the Progress & Annex tab): the PDF of the
+// approved entries, read fresh from the server, named after the plan. All it
+// needs is taken for that PDP, so opening another one meanwhile changes nothing.
+const downloadingAnnexFor = ref<number | null>(null);
+const downloadingAnnex = computed(
+    () =>
+        downloadingAnnexFor.value !== null &&
+        downloadingAnnexFor.value === selectedPdpId.value,
+);
 async function downloadCurrentPdpAnnex() {
-    if (!selectedPdp.value) return;
-    if (!annex.value && selectedPdpId.value) {
-        await loadAnnex(selectedPdpId.value);
+    const pdp = selectedPdp.value;
+    if (!pdp || downloadingAnnexFor.value === pdp.id) return;
+    const isOwner = selectedPdpIsOwner.value;
+    downloadingAnnexFor.value = pdp.id;
+    try {
+        const [JsPDFCtor, data, mentors] = await Promise.all([
+            getJsPdfCtor(),
+            // Approved entries only: what the document holds
+            http(`/pdps/${pdp.id}/annex.json`),
+            // Its mentors are named in the PDF; without them it still goes
+            http(`/pdps/${pdp.id}/curators.json`).catch(() => []),
+        ]);
+        const payload = {
+            ...(data || {}),
+            owner: (pdp as any)?.user || (isOwner ? { name: 'You' } : null),
+            curators: Array.isArray(mentors) ? mentors : [],
+        };
+        const doc = await buildAnnexPdf(JsPDFCtor, payload);
+        const name = `Annex_${filenameSafe(pdp.title)}.pdf`;
+        doc.save(name);
+        // Every skill is a section of the PDF (with "No approved entries." if so)
+        const n = Array.isArray(data?.skills) ? data.skills.length : 0;
+        notifySuccess(
+            `${name} downloaded · ${n === 1 ? '1 skill' : `${n} skills`}`,
+        );
+    } catch (e: any) {
+        const text = String(e?.message || '');
+        // A JSON error gives its message; an HTML error page is not shown
+        const reason =
+            jsonErrorMessage(e) ||
+            (text && !/^\s*</.test(text) && text.length < 200
+                ? text
+                : 'please try again');
+        notifyError(`Couldn’t download the annex: ${reason}`);
+    } finally {
+        if (downloadingAnnexFor.value === pdp.id)
+            downloadingAnnexFor.value = null;
     }
-    const JsPDFCtor = await getJsPdfCtor();
-    // Ensure curators loaded for owner case
-    if (
-        selectedPdpIsOwner.value &&
-        selectedPdpId.value &&
-        curators.value.length === 0
-    ) {
-        try {
-            await loadCurators(selectedPdpId.value);
-        } catch {}
-    }
-    // The document holds approved entries only (the tab shows them all)
-    const approvedOnly = (annex.value?.skills ?? []).map((s: any) => ({
-        ...s,
-        criteria: (s.criteria ?? []).map((c: any) => ({
-            ...c,
-            entries: (c.entries ?? []).filter(
-                (e: any) =>
-                    (e.status ?? (e.approved ? 'approved' : '')) === 'approved',
-            ),
-        })),
-    }));
-    const payload = {
-        ...(annex.value || {}),
-        skills: approvedOnly,
-        owner:
-            (selectedPdp.value as any)?.user ||
-            (selectedPdpIsOwner.value ? { name: 'You' } : null),
-        curators: curators.value,
-    };
-    const doc = await buildAnnexPdf(JsPDFCtor, payload);
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mi = String(now.getMinutes()).padStart(2, '0');
-    const name = `Annex_${filenameSafe(selectedPdp.value.title)}_${yyyy}-${mm}-${dd}_${hh}-${mi}.pdf`;
-    doc.save(name);
 }
 
 // PDP modal
@@ -2092,7 +2103,9 @@ async function refreshUnseen() {
                         <button
                             type="button"
                             data-tour="annex-download"
-                            class="inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-muted"
+                            class="inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-muted disabled:cursor-wait disabled:opacity-60"
+                            :disabled="downloadingAnnex"
+                            :aria-busy="downloadingAnnex"
                             @click="downloadCurrentPdpAnnex"
                         >
                             <Download class="size-4" />
@@ -2215,6 +2228,7 @@ async function refreshUnseen() {
                         @return="annexReturn"
                         @delete="annexDelete"
                         @resubmit="annexResubmit"
+                        :downloading="downloadingAnnex"
                         @download="downloadCurrentPdpAnnex"
                     />
                 </div>
