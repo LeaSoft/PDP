@@ -91,6 +91,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/pdps/templates/{key}/sync.json', [PdpController::class, 'syncTemplate']);
     Route::post('/pdps.json', [PdpController::class, 'store']);
     Route::post('/pdps/{pdp}/publish.json', [PdpController::class, 'publish']);
+    Route::post('/pdps/{pdp}/close.json', [PdpController::class, 'close']);
+    Route::post('/pdps/{pdp}/reopen.json', [PdpController::class, 'reopen']);
     Route::post('/pdps/{pdp}/assign-curator.json', [PdpController::class, 'assignCurator']);
     Route::get('/pdps/{pdp}/curators.json', [PdpController::class, 'curators']);
     Route::delete('/pdps/{pdp}/curators/{user}.json', [PdpController::class, 'removeCurator']);

@@ -5,7 +5,7 @@
 import HelpTip from '@/components/common/HelpTip.vue';
 import WaitingApprovals from '@/components/pdps/WaitingApprovals.vue';
 import { router } from '@inertiajs/vue3';
-import { Lock, Pencil, Plus } from 'lucide-vue-next';
+import { Check, Lock, Pencil, Plus } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
 export type Pdp = {
@@ -25,6 +25,10 @@ export type Pdp = {
     /** Mentees' PDPs: progress entries waiting for your approval */
     pending_count?: number;
     first_pending?: { skill_id: number; criterion_index: number } | null;
+    /** "Close PDP": when, by whom and the summary (status Done) */
+    closed_at?: string | null;
+    closed_by?: { id: number; name: string } | null;
+    close_summary?: string | null;
 };
 
 export type PdpTab = 'mine' | 'mentees' | 'drafts';
@@ -63,13 +67,25 @@ const PUBLISH_HELP =
 
 // Your drafts come with your PDPs; they have their own tab
 const drafts = computed(() => props.pdps.filter((p) => p.is_draft));
-const ownedPdps = computed(() => props.pdps.filter((p) => !p.is_draft));
+// Closed PDPs (status Done) go to "Completed" at the end of each list
+const isClosed = (p: Pdp) => p.status === 'Done';
+const byClosed = (a: Pdp, b: Pdp) => Number(isClosed(a)) - Number(isClosed(b));
+const ownedPdps = computed(() =>
+    props.pdps.filter((p) => !p.is_draft).sort(byClosed),
+);
 // Mentees' PDPs with entries to approve first (the rest keep their order)
 const sortedShared = computed(() =>
     [...props.sharedPdps].sort(
-        (a, b) => Number(!!b.pending_count) - Number(!!a.pending_count),
+        (a, b) =>
+            byClosed(a, b) ||
+            Number(!!b.pending_count) - Number(!!a.pending_count),
     ),
 );
+// The "Completed · N" heading goes before the first closed PDP of a list
+const completedStarts = (list: Pdp[], i: number) =>
+    isClosed(list[i]) && (i === 0 || !isClosed(list[i - 1]));
+const closedCount = (list: Pdp[]) => list.filter(isClosed).length;
+const statusLabel = (p: Pdp) => (isClosed(p) ? 'Closed' : p.status);
 
 const TABS: PdpTab[] = ['mine', 'mentees', 'drafts'];
 const TAB_KEY = 'pdp.listTab';
@@ -183,8 +199,9 @@ function statusColor(status: string) {
 }
 
 function statusBadge(status: string) {
+    // Done = closed: grey "Closed", as on the PDP page
     if (status === 'Done')
-        return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300';
+        return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
     if (status === 'In Progress')
         return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300';
     if (status === 'Blocked')
@@ -277,115 +294,125 @@ function statusBadge(status: string) {
             aria-labelledby="pdp-tab-mine"
         >
             <div v-if="ownedPdps.length" class="space-y-2">
-                <button
-                    v-for="(p, i) in ownedPdps"
-                    :key="p.id"
-                    :data-tour="i === 0 ? 'pdp-card' : undefined"
-                    class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
-                    :class="
-                        selectedPdpId === p.id
-                            ? 'border-primary/60 bg-primary/5'
-                            : 'border-border hover:border-foreground/25'
-                    "
-                    @click="emit('selectPdp', p.id)"
-                >
-                    <!-- Status accent bar -->
-                    <div
-                        class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
-                        :class="statusColor(p.status)"
-                    ></div>
+                <template v-for="(p, i) in ownedPdps" :key="p.id">
+                    <h3
+                        v-if="completedStarts(ownedPdps, i)"
+                        class="flex items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                        data-test="pdp-completed-mine"
+                    >
+                        <Check class="size-3.5" aria-hidden="true" />
+                        Completed · {{ closedCount(ownedPdps) }}
+                    </h3>
+                    <button
+                        :data-tour="i === 0 ? 'pdp-card' : undefined"
+                        class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
+                        :class="
+                            selectedPdpId === p.id
+                                ? 'border-primary/60 bg-primary/5'
+                                : 'border-border hover:border-foreground/25'
+                        "
+                        @click="emit('selectPdp', p.id)"
+                    >
+                        <!-- Status accent bar -->
+                        <div
+                            class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
+                            :class="statusColor(p.status)"
+                        ></div>
 
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-2">
-                                <span
-                                    class="truncate font-semibold transition-colors group-hover:text-primary"
-                                    >{{ p.title }}</span
-                                >
-                                <!-- Unseen badges -->
-                                <template
-                                    v-if="unseenByPdp && unseenByPdp[p.id]"
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2">
+                                    <span
+                                        class="truncate font-semibold transition-colors group-hover:text-primary"
+                                        >{{ p.title }}</span
+                                    >
+                                    <!-- Unseen badges -->
+                                    <template
+                                        v-if="unseenByPdp && unseenByPdp[p.id]"
+                                    >
+                                        <span
+                                            v-if="unseenByPdp[p.id].approved"
+                                            class="inline-flex items-center gap-1 rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] text-green-700 dark:bg-green-900/30 dark:text-green-300"
+                                        >
+                                            <svg
+                                                xmlns="http://www.w3.org/2000/svg"
+                                                viewBox="0 0 20 20"
+                                                fill="currentColor"
+                                                class="h-3 w-3"
+                                            >
+                                                <path
+                                                    fill-rule="evenodd"
+                                                    d="M16.704 5.29a1 1 0 010 1.414l-7.5 7.5a1 1 0 01-1.414 0l-3-3a1 1 0 111.414-1.414l2.293 2.293 6.793-6.793a1 1 0 011.414 0z"
+                                                    clip-rule="evenodd"
+                                                />
+                                            </svg>
+                                            {{ unseenByPdp[p.id].approved }}
+                                        </span>
+                                        <span
+                                            v-if="unseenByPdp[p.id].commented"
+                                            class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                        >
+                                            <svg
+                                                xmlns="http://www.w3.org/2000/svg"
+                                                viewBox="0 0 20 20"
+                                                fill="currentColor"
+                                                class="h-3 w-3"
+                                            >
+                                                <path
+                                                    d="M18 10c0 3.866-3.582 7-8 7a9.225 9.225 0 01-2.9-.46L4 17l.46-3.1A7.827 7.827 0 013 10c0-3.866 3.582-7 8-7s7 3.134 7 7z"
+                                                />
+                                            </svg>
+                                            {{ unseenByPdp[p.id].commented }}
+                                        </span>
+                                    </template>
+                                </div>
+                                <div
+                                    class="mt-1 flex flex-wrap items-center gap-1.5"
                                 >
                                     <span
-                                        v-if="unseenByPdp[p.id].approved"
-                                        class="inline-flex items-center gap-1 rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] text-green-700 dark:bg-green-900/30 dark:text-green-300"
+                                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                        :class="statusBadge(p.status)"
+                                        >{{ statusLabel(p) }}</span
                                     >
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            viewBox="0 0 20 20"
-                                            fill="currentColor"
-                                            class="h-3 w-3"
-                                        >
-                                            <path
-                                                fill-rule="evenodd"
-                                                d="M16.704 5.29a1 1 0 010 1.414l-7.5 7.5a1 1 0 01-1.414 0l-3-3a1 1 0 111.414-1.414l2.293 2.293 6.793-6.793a1 1 0 011.414 0z"
-                                                clip-rule="evenodd"
-                                            />
-                                        </svg>
-                                        {{ unseenByPdp[p.id].approved }}
-                                    </span>
                                     <span
-                                        v-if="unseenByPdp[p.id].commented"
-                                        class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                        class="text-[11px] text-muted-foreground"
+                                        >{{ p.priority }}</span
                                     >
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            viewBox="0 0 20 20"
-                                            fill="currentColor"
-                                            class="h-3 w-3"
-                                        >
-                                            <path
-                                                d="M18 10c0 3.866-3.582 7-8 7a9.225 9.225 0 01-2.9-.46L4 17l.46-3.1A7.827 7.827 0 013 10c0-3.866 3.582-7 8-7s7 3.134 7 7z"
-                                            />
-                                        </svg>
-                                        {{ unseenByPdp[p.id].commented }}
-                                    </span>
-                                </template>
+                                    <span
+                                        v-if="p.eta"
+                                        class="text-[11px] text-muted-foreground"
+                                        >· ETA: {{ p.eta }}</span
+                                    >
+                                </div>
+                                <p
+                                    v-if="
+                                        p.status === 'Blocked' &&
+                                        p.blocked_reason
+                                    "
+                                    class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
+                                    :title="p.blocked_reason"
+                                    data-test="pdp-card-blocked-reason"
+                                >
+                                    Blocked: {{ p.blocked_reason }}
+                                </p>
                             </div>
-                            <div
-                                class="mt-1 flex flex-wrap items-center gap-1.5"
-                            >
+                            <div class="flex shrink-0 flex-col items-end gap-2">
                                 <span
-                                    class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
-                                    :class="statusBadge(p.status)"
-                                    >{{ p.status }}</span
+                                    class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
                                 >
-                                <span
-                                    class="text-[11px] text-muted-foreground"
-                                    >{{ p.priority }}</span
+                                    {{ p.skills_count ?? 0 }} skills
+                                </span>
+                                <button
+                                    v-if="!isClosed(p)"
+                                    class="rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                                    @click.stop="emit('openEditPdp', p)"
                                 >
-                                <span
-                                    v-if="p.eta"
-                                    class="text-[11px] text-muted-foreground"
-                                    >· ETA: {{ p.eta }}</span
-                                >
+                                    Edit
+                                </button>
                             </div>
-                            <p
-                                v-if="
-                                    p.status === 'Blocked' && p.blocked_reason
-                                "
-                                class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
-                                :title="p.blocked_reason"
-                                data-test="pdp-card-blocked-reason"
-                            >
-                                Blocked: {{ p.blocked_reason }}
-                            </p>
                         </div>
-                        <div class="flex shrink-0 flex-col items-end gap-2">
-                            <span
-                                class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                            >
-                                {{ p.skills_count ?? 0 }} skills
-                            </span>
-                            <button
-                                class="rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
-                                @click.stop="emit('openEditPdp', p)"
-                            >
-                                Edit
-                            </button>
-                        </div>
-                    </div>
-                </button>
+                    </button>
+                </template>
             </div>
             <p v-else class="text-sm text-muted-foreground">
                 No PDPs yet. Add the first PDP<template v-if="drafts.length">
@@ -414,96 +441,105 @@ function statusBadge(status: string) {
                 @changed="emit('approvalsChanged')"
             />
             <div v-if="sharedPdps.length" class="space-y-2">
-                <div
-                    v-for="(p, i) in sortedShared"
-                    :key="'s-' + p.id"
-                    role="link"
-                    tabindex="0"
-                    :aria-label="`Open ${p.title}`"
-                    :data-tour="i === 0 ? 'pdp-card' : undefined"
-                    :data-test="`mentee-pdp-${p.id}`"
-                    class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
-                    :class="
-                        selectedPdpId === p.id
-                            ? 'border-primary/60 bg-primary/5'
-                            : p.pending_count
-                              ? 'border-amber-300 bg-amber-50/40 hover:border-amber-400 dark:border-amber-700/70 dark:bg-amber-950/20'
-                              : 'border-border hover:border-foreground/25'
-                    "
-                    @click="emit('selectPdpFromShared', p.id)"
-                    @keydown.enter.self.prevent="
-                        emit('selectPdpFromShared', p.id)
-                    "
-                >
+                <template v-for="(p, i) in sortedShared" :key="'s-' + p.id">
+                    <h3
+                        v-if="completedStarts(sortedShared, i)"
+                        class="flex items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                        data-test="pdp-completed-mentees"
+                    >
+                        <Check class="size-3.5" aria-hidden="true" />
+                        Completed · {{ closedCount(sortedShared) }}
+                    </h3>
                     <div
-                        class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
-                        :class="statusColor(p.status)"
-                    ></div>
+                        role="link"
+                        tabindex="0"
+                        :aria-label="`Open ${p.title}`"
+                        :data-tour="i === 0 ? 'pdp-card' : undefined"
+                        :data-test="`mentee-pdp-${p.id}`"
+                        class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
+                        :class="
+                            selectedPdpId === p.id
+                                ? 'border-primary/60 bg-primary/5'
+                                : p.pending_count
+                                  ? 'border-amber-300 bg-amber-50/40 hover:border-amber-400 dark:border-amber-700/70 dark:bg-amber-950/20'
+                                  : 'border-border hover:border-foreground/25'
+                        "
+                        @click="emit('selectPdpFromShared', p.id)"
+                        @keydown.enter.self.prevent="
+                            emit('selectPdpFromShared', p.id)
+                        "
+                    >
+                        <div
+                            class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
+                            :class="statusColor(p.status)"
+                        ></div>
 
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0 flex-1">
-                            <span
-                                class="truncate font-semibold transition-colors group-hover:text-primary"
-                                >{{ p.title }}</span
-                            >
-                            <div
-                                class="mt-1 flex flex-wrap items-center gap-1.5"
-                            >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0 flex-1">
                                 <span
-                                    class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
-                                    :class="statusBadge(p.status)"
-                                    >{{ p.status }}</span
+                                    class="truncate font-semibold transition-colors group-hover:text-primary"
+                                    >{{ p.title }}</span
                                 >
-                                <span
-                                    class="text-[11px] text-muted-foreground"
-                                    >{{ p.priority }}</span
+                                <div
+                                    class="mt-1 flex flex-wrap items-center gap-1.5"
                                 >
-                                <span
-                                    v-if="p.eta"
-                                    class="text-[11px] text-muted-foreground"
-                                    >· ETA: {{ p.eta }}</span
+                                    <span
+                                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                        :class="statusBadge(p.status)"
+                                        >{{ statusLabel(p) }}</span
+                                    >
+                                    <span
+                                        class="text-[11px] text-muted-foreground"
+                                        >{{ p.priority }}</span
+                                    >
+                                    <span
+                                        v-if="p.eta"
+                                        class="text-[11px] text-muted-foreground"
+                                        >· ETA: {{ p.eta }}</span
+                                    >
+                                </div>
+                                <p
+                                    v-if="
+                                        p.status === 'Blocked' &&
+                                        p.blocked_reason
+                                    "
+                                    class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
+                                    :title="p.blocked_reason"
+                                    data-test="pdp-card-blocked-reason"
                                 >
+                                    Blocked: {{ p.blocked_reason }}
+                                </p>
+                                <div
+                                    v-if="p.user"
+                                    class="mt-1 text-[11px] text-muted-foreground"
+                                >
+                                    Owner: {{ p.user.name || p.user.email
+                                    }}<span v-if="p.user.name">
+                                        ({{ p.user.email }})</span
+                                    >
+                                </div>
                             </div>
-                            <p
-                                v-if="
-                                    p.status === 'Blocked' && p.blocked_reason
-                                "
-                                class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
-                                :title="p.blocked_reason"
-                                data-test="pdp-card-blocked-reason"
-                            >
-                                Blocked: {{ p.blocked_reason }}
-                            </p>
-                            <div
-                                v-if="p.user"
-                                class="mt-1 text-[11px] text-muted-foreground"
-                            >
-                                Owner: {{ p.user.name || p.user.email
-                                }}<span v-if="p.user.name">
-                                    ({{ p.user.email }})</span
+                            <div class="flex shrink-0 flex-col items-end gap-2">
+                                <span
+                                    class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
                                 >
+                                    {{ p.skills_count ?? 0 }} skills
+                                </span>
+                                <button
+                                    v-if="p.pending_count"
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-100 dark:hover:bg-amber-900/70"
+                                    :title="`Open the ${p.pending_count === 1 ? 'entry' : 'first entry'} waiting for your approval`"
+                                    :data-test="`approve-${p.id}`"
+                                    @click.stop="emit('openApproval', p)"
+                                    @keydown.enter.stop
+                                >
+                                    {{ p.pending_count }} to approve →
+                                </button>
                             </div>
-                        </div>
-                        <div class="flex shrink-0 flex-col items-end gap-2">
-                            <span
-                                class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                            >
-                                {{ p.skills_count ?? 0 }} skills
-                            </span>
-                            <button
-                                v-if="p.pending_count"
-                                type="button"
-                                class="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-100 dark:hover:bg-amber-900/70"
-                                :title="`Open the ${p.pending_count === 1 ? 'entry' : 'first entry'} waiting for your approval`"
-                                :data-test="`approve-${p.id}`"
-                                @click.stop="emit('openApproval', p)"
-                                @keydown.enter.stop
-                            >
-                                {{ p.pending_count }} to approve →
-                            </button>
                         </div>
                     </div>
-                </div>
+                </template>
             </div>
             <p v-else class="text-sm text-muted-foreground">
                 No mentees’ PDPs yet. A PDP appears here when its owner adds you

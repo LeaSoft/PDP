@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import HelpTip from '@/components/common/HelpTip.vue';
 import AnnexTab, { type AnnexEntry } from '@/components/pdps/AnnexTab.vue';
+import ClosePdpModal from '@/components/pdps/ClosePdpModal.vue';
 import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
 import EntryFiles from '@/components/pdps/EntryFiles.vue';
 import FileDropzone from '@/components/pdps/FileDropzone.vue';
@@ -78,6 +79,10 @@ export type Pdp = {
     /** Mentees' PDPs: entries waiting for your approval and the first of them */
     pending_count?: number;
     first_pending?: { skill_id: number; criterion_index: number } | null;
+    /** "Close PDP": when, by whom and the summary (status Done) */
+    closed_at?: string | null;
+    closed_by?: { id: number; name: string } | null;
+    close_summary?: string | null;
 };
 
 export type PdpSkill = {
@@ -222,6 +227,10 @@ const pdpTabs = computed(() => [
 
 // "Close PDP" sets the status Done; a Done PDP is shown read-only until reopened.
 const isClosed = computed(() => selectedPdp.value?.status === 'Done');
+// "Closed on 19.12.2025" (a PDP closed before this was recorded has no date)
+const closedOn = computed(() =>
+    formatKyivDate(selectedPdp.value?.closed_at ?? undefined),
+);
 const isDraft = computed(() => !!selectedPdp.value?.is_draft);
 // Progress modal rights: owner writes entries, mentor approves/returns; none on a closed PDP
 const canWriteEntries = computed(
@@ -231,52 +240,47 @@ const canReviewEntries = computed(
     () => selectedPdpIsCurator.value && !isClosed.value,
 );
 
-async function setPdpStatus(status: 'Done' | 'In Progress') {
-    const id = selectedPdpId.value;
-    if (!id) return;
-    await http(`/pdps/${id}.json`, {
-        method: 'PUT',
-        body: JSON.stringify({ status }),
-    });
-    await loadPdps();
-    await loadSharedPdps();
+// "Close PDP" opens its window (progress, warnings, an optional summary)
+const closeOpen = ref(false);
+function closePdp() {
+    if (selectedPdp.value) closeOpen.value = true;
+}
+// Who else sees it read-only once closed: the owner and the mentors, but you
+const closeOthers = computed(() => {
+    const p = selectedPdp.value as Pdp | null;
+    const mine = me.value?.id;
+    const names: string[] = [];
+    if (p && !selectedPdpIsOwner.value && p.user)
+        names.push(p.user.name || p.user.email);
+    // The mentors only once loaded for this PDP; otherwise said in general
+    if (curatorsState.value === 'ready') {
+        for (const c of curators.value)
+            if (c.id !== mine) names.push(c.name || c.email);
+    } else names.push('its mentors');
+    return names;
+});
+async function afterClosing() {
+    await Promise.all([loadPdps(), loadSharedPdps()]).catch(() => {});
+    if (selectedPdpId.value) await loadActiveTab().catch(() => {});
 }
 
-async function closePdp() {
-    const p = selectedPdp.value;
-    if (!p) return;
-    let total = 0;
-    let done = 0;
-    for (const sk of skills.value) {
-        for (const c of parseCriteriaItems(sk.criteria)) {
-            total++;
-            if (c.done) done++;
-        }
-    }
-    const skillsDone = skills.value.filter((x) => x.status === 'Done').length;
-    const notAll =
-        done < total
-            ? ' Not all win criteria are done; you can still close it, for example when the goals changed.'
-            : '';
-    const ok = await confirmDialog(
-        `Close “${p.title}”? ${done} / ${total} criteria closed, ${skillsDone} / ${skills.value.length} skills done.${notAll} The PDP gets the status Done and becomes read-only. You can reopen it later.`,
-    );
-    if (!ok) return;
-    try {
-        await setPdpStatus('Done');
-        notifySuccess('PDP closed');
-    } catch (e: any) {
-        notifyError('Failed to close the PDP: ' + (e?.message || 'Error'));
-    }
-}
-
+const reopening = ref(false);
 async function reopenPdp() {
+    const id = selectedPdpId.value;
+    if (!id || reopening.value) return;
+    reopening.value = true;
     try {
-        await setPdpStatus('In Progress');
+        await http(`/pdps/${id}/reopen.json`, { method: 'POST' });
         notifySuccess('PDP reopened');
     } catch (e: any) {
-        notifyError('Failed to reopen the PDP: ' + (e?.message || 'Error'));
+        notifyError(
+            'Failed to reopen the PDP: ' +
+                (jsonErrorMessage(e) || 'please try again'),
+        );
+    } finally {
+        reopening.value = false;
     }
+    await afterClosing();
 }
 
 function statusBadgeClass(status: string) {
@@ -1882,8 +1886,13 @@ async function refreshUnseen() {
         <template v-if="isPdpPage && selectedPdp" #header-meta>
             <span
                 class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
-                :class="statusBadgeClass(selectedPdp.status)"
-                >{{ selectedPdp.status }}</span
+                :class="
+                    isClosed
+                        ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        : statusBadgeClass(selectedPdp.status)
+                "
+                data-test="pdp-status-badge"
+                >{{ isClosed ? 'Closed' : selectedPdp.status }}</span
             >
             <span v-if="selectedPdp.is_draft">· Draft</span>
             <span>{{ selectedPdp.priority }} priority</span>
@@ -2006,18 +2015,36 @@ async function refreshUnseen() {
                     class="flex flex-wrap items-center gap-3 rounded-xl bg-[#e8f6ee] px-4 py-3 text-sm text-[#17774a] dark:bg-[#11281c] dark:text-[#6fdba4]"
                     data-test="pdp-closed-banner"
                 >
-                    <Check class="size-4 flex-none" />
-                    <div class="flex-1">
-                        <b>This PDP is closed.</b> It is read-only; reopen it to
-                        make changes.
+                    <Check class="mt-0.5 size-4 flex-none self-start" />
+                    <div class="min-w-0 flex-1">
+                        <div>
+                            <b
+                                >Closed<template v-if="closedOn">
+                                    on {{ closedOn }}</template
+                                ><template v-if="selectedPdp.closed_by?.name">
+                                    by
+                                    {{ selectedPdp.closed_by.name }}</template
+                                >.</b
+                            >
+                            The PDP is read-only.
+                        </div>
+                        <p
+                            v-if="selectedPdp.close_summary"
+                            class="mt-1 break-words whitespace-pre-line text-foreground/80"
+                            data-test="pdp-close-summary"
+                        >
+                            “{{ selectedPdp.close_summary }}”
+                        </p>
                     </div>
                     <button
                         v-if="selectedPdpIsEditable"
                         type="button"
-                        class="rounded-lg border border-current/30 bg-background px-3 py-1 text-[13px] font-medium text-foreground hover:bg-muted"
+                        class="self-start rounded-lg border border-current/30 bg-background px-3 py-1 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
+                        :disabled="reopening"
+                        data-test="pdp-reopen"
                         @click="reopenPdp"
                     >
-                        Reopen
+                        {{ reopening ? 'Reopening…' : 'Reopen' }}
                     </button>
                 </div>
 
@@ -2097,7 +2124,7 @@ async function refreshUnseen() {
                                 Close PDP
                             </button>
                             <HelpTip
-                                text="Mark the PDP as completed (status Done). It becomes read-only. You can reopen it later."
+                                text="Close the PDP when the plan is finished or the goals changed: it becomes read-only and moves to Completed. The owner or a mentor can reopen it."
                             />
                         </span>
                         <button
@@ -2619,6 +2646,12 @@ async function refreshUnseen() {
                 v-model:open="returnOpen"
                 :entry="returnTarget"
                 @returned="onReturned"
+            />
+            <ClosePdpModal
+                v-model:open="closeOpen"
+                :pdp="selectedPdp"
+                :others="closeOthers"
+                @closed="afterClosing"
             />
             <ResubmitEntryModal
                 v-model:open="resubmitOpen"

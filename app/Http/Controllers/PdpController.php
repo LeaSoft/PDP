@@ -28,6 +28,7 @@ class PdpController extends Controller
         $pdps = Pdp::query()
             ->where('user_id', $request->user()->id)
             ->when(! $request->boolean('with_drafts'), fn ($q) => $q->published())
+            ->with('closedBy:id,name')
             ->withCount('skills')
             ->orderByDesc('created_at')
             ->get();
@@ -40,7 +41,7 @@ class PdpController extends Controller
     {
         $pdps = Pdp::query()
             ->whereHas('curators', fn ($q) => $q->where('users.id', $request->user()->id))
-            ->with(['user:id,name,email'])
+            ->with(['user:id,name,email', 'closedBy:id,name'])
             ->withCount('skills')
             ->orderByDesc('created_at')
             ->get();
@@ -331,7 +332,8 @@ class PdpController extends Controller
             'description' => ['nullable', 'string', 'max:'.Pdp::DESCRIPTION_MAX],
             'priority' => ['required', 'in:Low,Medium,High'],
             'eta' => ['nullable', 'string', 'max:255'],
-            'status' => ['required', 'in:Planned,In Progress,Done,Blocked'],
+            // A new PDP is open; it is closed later with "Close PDP"
+            'status' => ['required', 'in:Planned,In Progress,Blocked'],
             'blocked_reason' => ['nullable', 'string', 'max:500', 'required_if:status,Blocked'],
             'template_keys' => ['nullable', 'array'],
             'template_keys.*' => ['string', 'starts_with:db-'],
@@ -413,6 +415,8 @@ class PdpController extends Controller
             $pdp->update([
                 'user_id' => $ownerId,
                 'is_draft' => false,
+                // A draft saved as Done before "Close PDP" existed starts open
+                ...($pdp->status === 'Done' ? ['status' => 'In Progress'] : []),
                 'draft_owner_id' => null,
                 'draft_mentor_ids' => null,
             ]);
@@ -602,9 +606,61 @@ class PdpController extends Controller
         }
     }
 
+    /**
+     * POST /pdps/{pdp}/close.json — "Close PDP" (owner or a mentor): status Done,
+     * read-only, with who, when and an optional summary.
+     */
+    public function close(Request $request, Pdp $pdp)
+    {
+        $this->authorizeAccess($request, $pdp);
+        abort_if($pdp->is_draft, Response::HTTP_UNPROCESSABLE_ENTITY, 'A draft is not closed; publish it first');
+        $data = $request->validate([
+            'summary' => ['nullable', 'string', 'max:'.Pdp::CLOSE_SUMMARY_MAX],
+        ], ['summary.max' => 'Up to '.Pdp::CLOSE_SUMMARY_MAX.' characters']);
+        $summary = trim((string) ($data['summary'] ?? ''));
+
+        // Read again under a lock: two people closing at once close it once
+        $pdp = DB::transaction(function () use ($pdp, $request, $summary) {
+            $fresh = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
+            abort_if($fresh->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is already closed');
+            $fresh->update([
+                'status' => 'Done',
+                'blocked_reason' => null,
+                'closed_at' => now(),
+                'closed_by_id' => $request->user()->id,
+                'close_summary' => $summary !== '' ? $summary : null,
+            ]);
+
+            return $fresh;
+        });
+
+        return response()->json($pdp->load('closedBy:id,name'));
+    }
+
+    /** POST /pdps/{pdp}/reopen.json — back to In Progress (owner or a mentor). */
+    public function reopen(Request $request, Pdp $pdp)
+    {
+        $this->authorizeAccess($request, $pdp);
+        $pdp = DB::transaction(function () use ($pdp) {
+            $fresh = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
+            abort_unless($fresh->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is not closed');
+            $fresh->update(['status' => 'In Progress', 'closed_at' => null, 'closed_by_id' => null, 'close_summary' => null]);
+
+            return $fresh;
+        });
+
+        return response()->json($pdp);
+    }
+
     public function update(Request $request, Pdp $pdp)
     {
         $this->authorizeAccess($request, $pdp);
+        // A closed PDP is read-only; "Close PDP" and "Reopen" change its status.
+        // (A draft saved as Done before closing existed stays editable.)
+        abort_if(! $pdp->is_draft && $pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
+        if ($request->input('status') === 'Done' && $pdp->status !== 'Done') {
+            throw ValidationException::withMessages(['status' => 'Use “Close PDP” to close it']);
+        }
         $data = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             // A longer description saved before the limit stays as it is until it is edited
@@ -645,7 +701,14 @@ class PdpController extends Controller
             $data['draft_mentor_ids'] = $this->cleanMentorIds($people['mentor_ids'] ?? ($pdp->draft_mentor_ids ?? []), $ownerId);
         }
 
-        $pdp->update($data);
+        // Read again under a lock: an edit can't land after a close and undo it
+        $pdp = DB::transaction(function () use ($pdp, $data) {
+            $fresh = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
+            abort_if(! $fresh->is_draft && $fresh->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
+            $fresh->update($data);
+
+            return $fresh;
+        });
 
         return response()->json($this->withDraftPeople($pdp));
     }
@@ -754,8 +817,12 @@ class PdpController extends Controller
             'description' => $pdpPayload['description'] ?? null,
             'priority' => $pdpPayload['priority'],
             'eta' => $pdpPayload['eta'] ?? null,
-            // Blocked only with its reason
-            ...BlockedStatus::normalize($pdpPayload['status'], $pdpPayload['blocked_reason'] ?? null),
+            // Blocked only with its reason; an exported closed PDP comes back open
+            // (it is closed with "Close PDP", which records who and when)
+            ...BlockedStatus::normalize(
+                $pdpPayload['status'] === 'Done' ? 'In Progress' : $pdpPayload['status'],
+                $pdpPayload['blocked_reason'] ?? null,
+            ),
         ]);
 
         $skills = $data['skills'] ?? [];
