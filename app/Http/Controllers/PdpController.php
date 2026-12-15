@@ -227,8 +227,9 @@ class PdpController extends Controller
 
     public function assignCurator(Request $request, Pdp $pdp)
     {
-        // Only owner can add curators
+        // Only owner can add curators; a closed PDP keeps its mentors until reopened
         abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        abort_if($pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
         $data = $request->validate([
             'email' => ['required', 'email', 'exists:users,email'],
         ]);
@@ -249,7 +250,10 @@ class PdpController extends Controller
 
         // Do not allow duplicate or assigning the owner redundantly
         if ($user->id !== $pdp->user_id) {
-            $pdp->curators()->syncWithoutDetaching([$user->id]);
+            DB::transaction(function () use ($pdp, $user) {
+                $pdp->lockOpen();
+                $pdp->curators()->syncWithoutDetaching([$user->id]);
+            });
         }
 
         return response()->json(['status' => 'ok', 'curator' => $user->only(['id', 'name', 'email'])]);
@@ -657,7 +661,7 @@ class PdpController extends Controller
         $this->authorizeAccess($request, $pdp);
         // A closed PDP is read-only; "Close PDP" and "Reopen" change its status.
         // (A draft saved as Done before closing existed stays editable.)
-        abort_if(! $pdp->is_draft && $pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
+        abort_if($pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
         if ($request->input('status') === 'Done' && $pdp->status !== 'Done') {
             throw ValidationException::withMessages(['status' => 'Use “Close PDP” to close it']);
         }
@@ -703,8 +707,7 @@ class PdpController extends Controller
 
         // Read again under a lock: an edit can't land after a close and undo it
         $pdp = DB::transaction(function () use ($pdp, $data) {
-            $fresh = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
-            abort_if(! $fresh->is_draft && $fresh->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
+            $fresh = $pdp->lockOpen();
             $fresh->update($data);
 
             return $fresh;
@@ -732,8 +735,9 @@ class PdpController extends Controller
 
     public function removeCurator(Request $request, Pdp $pdp, User $user)
     {
-        // Only owner can detach curators
+        // Only owner can detach curators; a closed PDP keeps its mentors until reopened
         abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+        abort_if($pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
         if ($pdp->is_draft) {
             DB::transaction(function () use ($pdp, $user) {
                 $locked = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
@@ -749,7 +753,10 @@ class PdpController extends Controller
         if ($user->id === $pdp->user_id) {
             return response()->json(['message' => 'Cannot remove the owner from mentors'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
-        $pdp->curators()->detach($user->id);
+        DB::transaction(function () use ($pdp, $user) {
+            $pdp->lockOpen();
+            $pdp->curators()->detach($user->id);
+        });
 
         return response()->noContent();
     }

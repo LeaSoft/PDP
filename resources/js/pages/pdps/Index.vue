@@ -226,7 +226,10 @@ const pdpTabs = computed(() => [
 ]);
 
 // "Close PDP" sets the status Done; a Done PDP is shown read-only until reopened.
-const isClosed = computed(() => selectedPdp.value?.status === 'Done');
+// A draft is never closed (one saved as Done before closing existed stays editable)
+const isClosed = computed(
+    () => !selectedPdp.value?.is_draft && selectedPdp.value?.status === 'Done',
+);
 // "Closed on 19.12.2025" (a PDP closed before this was recorded has no date)
 const closedOn = computed(() =>
     formatKyivDate(selectedPdp.value?.closed_at ?? undefined),
@@ -266,21 +269,30 @@ async function afterClosing() {
 
 const reopening = ref(false);
 async function reopenPdp() {
-    const id = selectedPdpId.value;
+    const pdp = selectedPdp.value;
+    const id = pdp?.id;
     if (!id || reopening.value) return;
+    const ok = await confirmDialog(
+        `“${pdp.title}” becomes active again: skills and progress entries can be changed.`,
+        { title: 'Reopen PDP?', confirmLabel: 'Reopen' },
+    );
+    // Another PDP may have been opened while the question was up
+    if (!ok || selectedPdpId.value !== id || reopening.value) return;
     reopening.value = true;
     try {
         await http(`/pdps/${id}/reopen.json`, { method: 'POST' });
         notifySuccess('PDP reopened');
+        await afterClosing();
     } catch (e: any) {
         notifyError(
             'Failed to reopen the PDP: ' +
                 (jsonErrorMessage(e) || 'please try again'),
         );
+        // Already reopened by someone else (422): show the PDP as it is now
+        if (/not closed/i.test(String(e?.message))) await afterClosing();
     } finally {
         reopening.value = false;
     }
-    await afterClosing();
 }
 
 function statusBadgeClass(status: string) {
@@ -1364,6 +1376,11 @@ function openCreatePdp() {
 }
 
 function openEditPdp(p: Pdp) {
+    // A closed PDP is read-only: it is reopened first ("Reopen" on its banner)
+    if (!p.is_draft && p.status === 'Done') {
+        notifyError('The PDP is closed. Reopen it to make changes.');
+        return;
+    }
     editingPdpId.value = p.id;
     mentorsOnOpen = [];
     Object.assign(pdpForm, {

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Pdps;
 
 use App\Models\Pdp;
+use App\Models\PdpSkill;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -79,12 +80,37 @@ class ClosePdpTest extends TestCase
     {
         $draft = Pdp::create(['user_id' => $this->owner->id, 'title' => 'Old draft', 'priority' => 'Low', 'status' => 'Done', 'is_draft' => true]);
         $this->actingAs($this->owner)->putJson("/pdps/{$draft->id}.json", ['title' => 'Old draft, edited', 'status' => 'Done'])->assertOk();
+        $this->actingAs($this->owner)->postJson("/pdps/{$draft->id}/skills.json", ['skill' => 'Draft skill', 'priority' => 'Low', 'status' => 'Planned'])->assertCreated();
+        $this->actingAs($this->owner)->postJson("/pdps/{$draft->id}/reopen.json")->assertStatus(422); // a draft is not closed
 
         $res = $this->actingAs($this->owner)->postJson('/pdps/import.json', [
             'pdp' => ['title' => 'Exported closed', 'priority' => 'Low', 'status' => 'Done'],
             'skills' => [],
         ])->assertSuccessful();
         $this->assertSame('In Progress', Pdp::query()->where('title', 'Exported closed')->value('status'));
+    }
+
+    public function test_skills_criteria_progress_and_mentors_wait_for_reopening(): void
+    {
+        $skill = PdpSkill::create(['pdp_id' => $this->pdp->id, 'skill' => 'API Testing', 'criteria' => "- Built a collection\n- Wrote checks", 'priority' => 'High', 'status' => 'In Progress']);
+        $this->close($this->owner)->assertOk();
+        $base = "/pdps/{$this->pdp->id}/skills";
+
+        $this->actingAs($this->owner)->postJson("$base.json", ['skill' => 'New', 'priority' => 'Low', 'status' => 'Planned'])->assertStatus(422);
+        $this->actingAs($this->mentor)->putJson("$base/{$skill->id}.json", ['skill' => 'Renamed'])->assertStatus(422);
+        $this->actingAs($this->owner)->patchJson("$base/{$skill->id}/criteria/0/done.json", ['done' => true])->assertStatus(422);
+        $this->actingAs($this->owner)->patchJson("$base/{$skill->id}/criteria/0.json", ['comment' => 'x'])->assertStatus(422);
+        $this->actingAs($this->owner)->postJson("$base/{$skill->id}/criteria/0/progress.json", ['note' => 'Did it'])->assertStatus(422);
+        $this->actingAs($this->owner)->deleteJson("$base/{$skill->id}.json")->assertStatus(422);
+        $this->actingAs($this->owner)->postJson("/pdps/{$this->pdp->id}/assign-curator.json", ['email' => User::factory()->create()->email])->assertStatus(422);
+        $this->actingAs($this->owner)->deleteJson("/pdps/{$this->pdp->id}/curators/{$this->mentor->id}.json")->assertStatus(422);
+        $this->assertSame('API Testing', $skill->fresh()->skill);
+        $this->assertTrue($this->pdp->curators()->whereKey($this->mentor->id)->exists());
+
+        // Reopened, it can be changed again
+        $this->actingAs($this->owner)->postJson("/pdps/{$this->pdp->id}/reopen.json")->assertOk();
+        $this->actingAs($this->owner)->postJson("$base/{$skill->id}/criteria/0/progress.json", ['note' => 'Did it'])->assertCreated();
+        $this->actingAs($this->mentor)->putJson("$base/{$skill->id}.json", ['skill' => 'Renamed'])->assertOk();
     }
 
     public function test_reopening_clears_the_closing(): void

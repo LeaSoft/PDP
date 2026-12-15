@@ -21,6 +21,22 @@ class PdpSkillController extends Controller
         abort_unless($pdp->curators()->where('user_id', $request->user()->id)->exists(), Response::HTTP_FORBIDDEN);
     }
 
+    /** A closed PDP is read-only: reopen it to change skills, criteria or progress */
+    private function abortIfClosed(Pdp $pdp): void
+    {
+        abort_if($pdp->isFinalized(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is closed; reopen it to make changes');
+    }
+
+    /** Runs a write under the PDP's row lock, refused if it was closed meanwhile */
+    private function whileOpen(Pdp $pdp, \Closure $write): mixed
+    {
+        return DB::transaction(function () use ($pdp, $write) {
+            $pdp->lockOpen();
+
+            return $write();
+        });
+    }
+
     /** A PDP has one skill per name (trimmed, case ignored); the skill itself may keep its name. */
     private function uniqueName(Pdp $pdp, ?PdpSkill $self = null): \Closure
     {
@@ -81,6 +97,7 @@ class PdpSkillController extends Controller
     public function store(Request $request, Pdp $pdp)
     {
         $this->authorizePdp($request, $pdp);
+        $this->abortIfClosed($pdp);
         $data = $request->validate([
             'skill' => ['bail','required','string','max:255', $this->uniqueName($pdp)],
             'description' => ['nullable','string','max:20000'],
@@ -92,13 +109,14 @@ class PdpSkillController extends Controller
             'blocked_reason' => ['nullable','string','max:500'],
             'order_column' => ['nullable','integer','min:0'],
         ]);
-        $skill = $this->service->createSkill($pdp, $data);
+        $skill = $this->whileOpen($pdp, fn () => $this->service->createSkill($pdp, $data));
         return response()->json($skill, Response::HTTP_CREATED);
     }
 
     public function update(Request $request, Pdp $pdp, PdpSkill $skill)
     {
         $this->authorizePdp($request, $pdp);
+        $this->abortIfClosed($pdp);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
         $data = $request->validate([
             'skill' => ['bail','sometimes','required','string','max:255', $this->uniqueName($pdp, $skill)],
@@ -115,41 +133,44 @@ class PdpSkillController extends Controller
         ]);
         $base = array_key_exists('criteria_base', $data) ? (string) $data['criteria_base'] : null;
         unset($data['criteria_base']);
-        $skill = $this->service->updateSkill($skill, $data, $base);
+        $skill = $this->whileOpen($pdp, fn () => $this->service->updateSkill($skill, $data, $base));
         return response()->json($skill);
     }
 
     public function updateCriterionComment(Request $request, Pdp $pdp, PdpSkill $skill, int $index)
     {
         $this->authorizePdp($request, $pdp);
+        $this->abortIfClosed($pdp);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
 
         $payload = $request->validate([
             'comment' => ['nullable','string'],
         ]);
 
-        $skill = $this->service->updateCriterionComment($skill, $index, $payload['comment'] ?? null);
+        $skill = $this->whileOpen($pdp, fn () => $this->service->updateCriterionComment($skill, $index, $payload['comment'] ?? null));
         return response()->json($skill);
     }
 
     public function updateCriterionDone(Request $request, Pdp $pdp, PdpSkill $skill, int $index)
     {
         $this->authorizePdp($request, $pdp);
+        $this->abortIfClosed($pdp);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
 
         $payload = $request->validate([
             'done' => ['required','boolean'],
         ]);
 
-        $skill = $this->service->updateCriterionDone($skill, $index, (bool)$payload['done']);
+        $skill = $this->whileOpen($pdp, fn () => $this->service->updateCriterionDone($skill, $index, (bool)$payload['done']));
         return response()->json($skill);
     }
 
     public function destroy(Request $request, Pdp $pdp, PdpSkill $skill)
     {
         $this->authorizePdp($request, $pdp);
+        $this->abortIfClosed($pdp);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
-        $this->service->deleteSkill($skill);
+        $this->whileOpen($pdp, fn () => $this->service->deleteSkill($skill));
         return response()->noContent();
     }
 
@@ -169,11 +190,12 @@ class PdpSkillController extends Controller
         // Only PDP owner can add progress entries; not on a draft
         abort_unless($pdp->user_id === $request->user()->id && ! $pdp->is_draft, Response::HTTP_FORBIDDEN);
         abort_unless($skill->pdp_id === $pdp->id, Response::HTTP_FORBIDDEN);
+        $this->abortIfClosed($pdp);
         $data = $request->validate([
             'note' => ['required','string'],
         ]);
 
-        $entry = $this->service->addProgress($skill, $index, $request->user()->id, $data['note']);
+        $entry = $this->whileOpen($pdp, fn () => $this->service->addProgress($skill, $index, $request->user()->id, $data['note']));
         return response()->json($entry->load('user:id,name,email'), Response::HTTP_CREATED);
     }
 
