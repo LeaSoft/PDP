@@ -1,105 +1,553 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import EntryFiles from '@/components/pdps/EntryFiles.vue'
-import { formatKyivDateTime } from '@/utils/date'
-import { entryCaption } from '@/utils/progressFiles'
+// Progress & Annex: a sticky skill list (a dot where entries wait for approval;
+// the skill in view is highlighted) and every skill in full: criteria, links and
+// all entries with their status, files and what you may do with them.
+// "Annex preview" shows the document only: approved entries, no actions.
+import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
+import EntryFiles from '@/components/pdps/EntryFiles.vue';
+import ReturnedNote from '@/components/pdps/ReturnedNote.vue';
+import type { CriterionLink } from '@/utils/criteria';
+import { formatKyivDateTime } from '@/utils/date';
+import { entryCaption, type ProgressFile } from '@/utils/progressFiles';
+import {
+    Circle,
+    CircleCheck,
+    Download,
+    HelpCircle,
+    Lightbulb,
+    Pencil,
+    Plus,
+    Trash2,
+} from 'lucide-vue-next';
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    reactive,
+    ref,
+    watch,
+} from 'vue';
 
-type Pdp = {
-  id: number
-  title: string
-}
+export type AnnexEntry = {
+    id: number;
+    note: string;
+    status?: 'pending' | 'approved' | 'rejected';
+    approved?: boolean;
+    created_at: string;
+    curator_comment?: string | null;
+    returned_by?: { id: number; name: string } | null;
+    returned_at?: string | null;
+    user?: { id: number; name: string; email: string } | null;
+    files?: ProgressFile[];
+};
+type AnnexCriterion = {
+    index: number;
+    text: string;
+    done?: boolean;
+    links?: CriterionLink[];
+    entries: AnnexEntry[];
+};
+type AnnexSkill = {
+    id: number;
+    skill: string;
+    description?: string | null;
+    why?: string | null;
+    status?: string;
+    criteria: AnnexCriterion[];
+};
 
 const props = defineProps<{
-  selectedPdp: Pdp | null
-  annex: any | null
-  isOwner: boolean
-  hideHeading?: boolean
-  /** Criteria with entries waiting for approval (not part of the annex document) */
-  pending?: { skillId: number; skill: string; index: number; text: string; count: number }[]
-  /** You are a mentor of this PDP: the pending entries are yours to approve */
-  isMentor?: boolean
-}>()
+    selectedPdp: { id: number; title: string } | null;
+    annex: { skills?: AnnexSkill[] } | null;
+    /** The owner may add entries, delete and resubmit their own (open PDP) */
+    canWrite: boolean;
+    /** A mentor of this open PDP: approves and returns pending entries */
+    canReview: boolean;
+    meId?: number | null;
+    /** A closed PDP: nothing is approved any more, nothing "waits" */
+    closed?: boolean;
+    /** The entry being approved or deleted: its buttons wait */
+    busyId?: number | null;
+    hideHeading?: boolean;
+}>();
 
 const emit = defineEmits<{
-  (e: 'openProgressModal', skillId: number, criterionIndex: number, criterionText: string): void
-  (e: 'openPending', skillId: number, criterionIndex: number): void
-}>()
+    (
+        e: 'openProgressModal',
+        skillId: number,
+        criterionIndex: number,
+        criterionText: string,
+    ): void;
+    (e: 'approve', skillId: number, index: number, entry: AnnexEntry): void;
+    (e: 'return', skillId: number, index: number, entry: AnnexEntry): void;
+    (e: 'delete', skillId: number, index: number, entry: AnnexEntry): void;
+    (e: 'resubmit', skillId: number, index: number, entry: AnnexEntry): void;
+    (e: 'download'): void;
+}>();
 
-const pendingTotal = computed(() => (props.pending ?? []).reduce((n, p) => n + p.count, 0))
+const skills = computed<AnnexSkill[]>(() => props.annex?.skills ?? []);
+const preview = ref(false);
+
+type Status = 'pending' | 'approved' | 'rejected';
+const statusOf = (e: AnnexEntry): Status =>
+    e.status ?? (e.approved ? 'approved' : 'pending');
+const isApproved = (e: AnnexEntry) => statusOf(e) === 'approved';
+// In the preview only what goes into the document
+function shown(c: AnnexCriterion) {
+    return preview.value ? c.entries.filter(isApproved) : c.entries;
+}
+const pendingIn = (s: AnnexSkill) =>
+    props.closed
+        ? 0
+        : s.criteria.reduce(
+              (n, c) =>
+                  n + c.entries.filter((e) => statusOf(e) === 'pending').length,
+              0,
+          );
+
+const mine = (e: AnnexEntry) => !!props.meId && e.user?.id === props.meId;
+const canDelete = (e: AnnexEntry) =>
+    props.canWrite && mine(e) && !isApproved(e);
+const canResubmit = (e: AnnexEntry) =>
+    props.canWrite && mine(e) && statusOf(e) === 'rejected';
+const canDecide = (e: AnnexEntry) =>
+    props.canReview && statusOf(e) === 'pending';
+
+const STATUS: Record<Status, { label: string; badge: string; bar: string }> = {
+    pending: {
+        label: 'Waiting for approval',
+        badge: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
+        bar: 'border-amber-400 dark:border-amber-600',
+    },
+    approved: {
+        label: 'Approved',
+        badge: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+        bar: 'border-emerald-500 dark:border-emerald-600',
+    },
+    rejected: {
+        label: 'Returned',
+        badge: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+        bar: 'border-red-500 dark:border-red-600',
+    },
+};
+
+const statusLabel = (e: AnnexEntry) =>
+    props.closed && statusOf(e) === 'pending'
+        ? 'Not approved'
+        : STATUS[statusOf(e)].label;
+const statusBadge = (e: AnnexEntry) =>
+    props.closed && statusOf(e) === 'pending'
+        ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+        : STATUS[statusOf(e)].badge;
+
+function skillBadge(status?: string) {
+    if (status === 'Done')
+        return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300';
+    if (status === 'In Progress')
+        return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300';
+    if (status === 'Blocked')
+        return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300';
+    return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
+}
+
+// "Why it matters" of a skill, opened by the lightbulb
+const whyOpen = reactive<Record<number, boolean>>({});
+
+// The skill in view is highlighted in the list: the last one whose top has
+// passed the line near the top of the window
+const activeId = ref<number | null>(null);
+const sectionEls = new Map<number, HTMLElement>();
+function setSection(id: number, el: unknown) {
+    if (el instanceof HTMLElement) sectionEls.set(id, el);
+    else sectionEls.delete(id);
+}
+const LINE = 120;
+let frame = 0;
+// A click in the list: that skill stays highlighted while the page scrolls to it
+let clickedUntil = 0;
+function track() {
+    if (Date.now() < clickedUntil) return;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+        let current: number | null = skills.value[0]?.id ?? null;
+        for (const s of skills.value) {
+            const el = sectionEls.get(s.id);
+            if (el && el.getBoundingClientRect().top <= LINE) current = s.id;
+        }
+        // At the very bottom the last skill counts, however short it is
+        const doc = document.scrollingElement ?? document.documentElement;
+        if (
+            skills.value.length &&
+            doc.scrollHeight > window.innerHeight &&
+            doc.scrollTop + window.innerHeight >= doc.scrollHeight - 4
+        ) {
+            current = skills.value[skills.value.length - 1].id;
+        }
+        activeId.value = current;
+    });
+}
+function go(id: number) {
+    clickedUntil = Date.now() + 1000;
+    sectionEls.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    activeId.value = id;
+}
+// The person scrolls again: the list follows the page
+function release() {
+    clickedUntil = 0;
+}
+onMounted(() => {
+    // Capture: whatever element scrolls (the window or a layout container)
+    window.addEventListener('scroll', track, { passive: true, capture: true });
+    window.addEventListener('resize', track, { passive: true });
+    window.addEventListener('wheel', release, { passive: true });
+    window.addEventListener('touchmove', release, { passive: true });
+    track();
+});
+onBeforeUnmount(() => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('scroll', track, { capture: true });
+    window.removeEventListener('resize', track);
+    window.removeEventListener('wheel', release);
+    window.removeEventListener('touchmove', release);
+});
+watch([skills, preview], () => nextTick(track));
 </script>
 
 <template>
-  <template v-if="selectedPdp">
-    <h3 v-if="!hideHeading" class="mb-3 text-lg font-semibold">{{ selectedPdp.title }}</h3>
-    <!-- Entries waiting for approval: the tab's amber count leads here; they join the annex once approved -->
-    <section
-      v-if="pendingTotal"
-      class="mb-4 rounded-md border border-[#f5d9a8] bg-[#fff8eb] p-3 dark:border-[#5a4318] dark:bg-[#2a2010]"
-      data-test="annex-pending"
-    >
-      <h4 class="mb-1 text-[12.5px] font-semibold tracking-[.4px] text-[#b45309] uppercase dark:text-[#f0b25a]">
-        Waiting for approval · {{ pendingTotal }}
-      </h4>
-      <p class="mb-2 text-xs text-muted-foreground">
-        {{ isMentor ? 'Open a criterion to approve or return its entries.' : 'Your mentor approves these entries; then they join the annex.' }}
-      </p>
-      <ul class="space-y-1 text-sm">
-        <li v-for="p in pending" :key="p.skillId + ':' + p.index">
-          <button
-            type="button"
-            class="w-full rounded px-2 py-1 text-left hover:bg-[#fdecc8] dark:hover:bg-[#3a2c14]"
-            @click="emit('openPending', p.skillId, p.index)"
-          >
-            <span class="text-muted-foreground">{{ p.skill }} →</span>
-            {{ p.text }}
-            <span class="text-xs text-[#b45309] dark:text-[#f0b25a]">· {{ p.count === 1 ? '1 entry' : `${p.count} entries` }}</span>
-          </button>
-        </li>
-      </ul>
-    </section>
-    <div v-if="(annex?.skills || []).length" class="grid grid-cols-1 gap-4 md:grid-cols-4">
-      <!-- Sidebar: skills list -->
-      <div data-tour="annex-skills" class="md:col-span-1 border rounded-md p-2 max-h-[60vh] overflow-auto">
-        <h3 class="mb-2 text-xs font-semibold text-muted-foreground">Skills</h3>
-        <ul class="space-y-1 text-sm">
-          <li v-for="s in (annex?.skills || [])" :key="s.id">
-            <a class="block rounded px-2 py-1 hover:bg-muted" :href="'#skill-' + s.id">{{ s.skill }}</a>
-          </li>
-        </ul>
-      </div>
-      <!-- Document body -->
-      <div class="md:col-span-3 space-y-6">
-        <div v-for="(s, si) in (annex?.skills || [])" :key="s.id" :id="'skill-' + s.id" class="rounded-md border">
-          <div class="border-b bg-muted/50 px-3 py-2">
-            <h4 class="font-semibold">{{ s.skill }}</h4>
-            <div class="text-xs text-muted-foreground">{{ s.description }}</div>
-          </div>
-          <div class="p-3 space-y-4">
-            <div v-for="(c, ci) in s.criteria" :key="c.index" :data-tour="si === 0 && ci === 0 ? 'annex-criterion' : undefined">
-              <div class="flex items-start justify-between gap-2">
-                <div class="font-medium">• {{ c.text }}</div>
-                <button
-                  v-if="isOwner"
-                  class="shrink-0 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
-                  @click="emit('openProgressModal', s.id, c.index, c.text)"
+    <template v-if="selectedPdp">
+        <h3 v-if="!hideHeading" class="mb-3 text-lg font-semibold">
+            {{ selectedPdp.title }}
+        </h3>
+
+        <div
+            class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+        >
+            <label
+                class="inline-flex cursor-pointer items-center gap-2 text-sm"
+            >
+                <input
+                    v-model="preview"
+                    type="checkbox"
+                    class="size-4 rounded border-border"
+                    data-test="annex-preview"
+                />
+                Annex preview
+                <span
+                    class="text-muted-foreground"
+                    title="Show the document as it is downloaded: approved entries only, without actions"
                 >
-                  + Add Entry
-                </button>
-              </div>
-              <div v-if="c.entries && c.entries.length" class="mt-1 space-y-2">
-                <div v-for="e in c.entries" :key="e.id" class="rounded-md bg-muted/40 px-3 py-2 text-sm">
-                  <div class="mb-1 text-[11px] text-muted-foreground">{{ formatKyivDateTime(e.created_at) }}<span v-if="e.user"> · {{ e.user.name }}</span></div>
-                  <div class="whitespace-pre-line">{{ e.note }}</div>
-                  <EntryFiles :files="e.files ?? []" :caption="entryCaption(e.user?.name, formatKyivDateTime(e.created_at))" />
-                </div>
-              </div>
-              <div v-else class="mt-1 text-sm text-muted-foreground">No approved entries.</div>
-            </div>
-          </div>
+                    <HelpCircle class="size-4" aria-hidden="true" />
+                    <span class="sr-only"
+                        >Shows the document as it is downloaded: approved
+                        entries only, without actions</span
+                    >
+                </span>
+            </label>
+            <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                data-test="annex-tab-download"
+                @click="emit('download')"
+            >
+                <Download class="size-4" aria-hidden="true" />
+                Download Annex
+            </button>
         </div>
-      </div>
-    </div>
-    <p v-else class="text-sm text-muted-foreground">There are no skills in the PDP.</p>
-  </template>
-  <p v-else class="text-sm text-muted-foreground">Select a PDP to generate the Annex.</p>
+
+        <div
+            v-if="skills.length"
+            class="grid grid-cols-1 items-start gap-4 md:grid-cols-[13rem_minmax(0,1fr)]"
+        >
+            <!-- Sticky list of skills -->
+            <nav
+                data-tour="annex-skills"
+                class="rounded-xl border p-2 md:sticky md:top-4 md:max-h-[calc(100vh-2rem)] md:overflow-auto"
+                aria-label="Skills"
+            >
+                <h3
+                    class="px-2 pt-1 pb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                >
+                    Skills · {{ skills.length }}
+                </h3>
+                <ul class="space-y-0.5 text-sm">
+                    <li v-for="s in skills" :key="s.id">
+                        <a
+                            :href="'#skill-' + s.id"
+                            class="flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors"
+                            :class="
+                                activeId === s.id
+                                    ? 'bg-primary/10 font-medium text-primary'
+                                    : 'hover:bg-muted'
+                            "
+                            :aria-current="
+                                activeId === s.id ? 'location' : undefined
+                            "
+                            data-test="annex-skill-link"
+                            @click.prevent="go(s.id)"
+                        >
+                            <span class="min-w-0 flex-1 truncate">{{
+                                s.skill
+                            }}</span>
+                            <span
+                                v-if="!preview && pendingIn(s)"
+                                class="size-2 shrink-0 rounded-full bg-amber-500"
+                                :title="`${pendingIn(s)} waiting for approval`"
+                                data-test="annex-skill-pending"
+                            ></span>
+                        </a>
+                    </li>
+                </ul>
+            </nav>
+
+            <!-- Every skill in full -->
+            <div class="min-w-0 space-y-4">
+                <section
+                    v-for="(s, si) in skills"
+                    :id="'skill-' + s.id"
+                    :key="s.id"
+                    :ref="(el) => setSection(s.id, el)"
+                    class="scroll-mt-4 rounded-xl border p-5"
+                    data-test="annex-skill"
+                >
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <h4
+                                class="flex flex-wrap items-center gap-2 text-base font-semibold"
+                            >
+                                {{ s.skill }}
+                                <span
+                                    v-if="s.status"
+                                    class="rounded-md px-1.5 py-px text-[11px] font-medium"
+                                    :class="skillBadge(s.status)"
+                                    >{{ s.status }}</span
+                                >
+                            </h4>
+                            <p
+                                v-if="s.description"
+                                class="mt-1 text-sm text-muted-foreground"
+                            >
+                                {{ s.description }}
+                            </p>
+                        </div>
+                        <button
+                            v-if="s.why?.trim()"
+                            type="button"
+                            class="grid size-7 shrink-0 place-items-center rounded-md border transition-colors"
+                            :class="
+                                whyOpen[s.id]
+                                    ? 'border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                                    : 'border-amber-300/70 text-amber-600 hover:bg-amber-50 dark:border-amber-700/60 dark:text-amber-300 dark:hover:bg-amber-950/40'
+                            "
+                            title="Why it matters"
+                            aria-label="Why it matters"
+                            :aria-expanded="!!whyOpen[s.id]"
+                            @click="whyOpen[s.id] = !whyOpen[s.id]"
+                        >
+                            <Lightbulb class="size-4" aria-hidden="true" />
+                        </button>
+                    </div>
+                    <div
+                        v-if="whyOpen[s.id] && s.why"
+                        class="mt-2 rounded-md border-l-4 border-amber-400 bg-amber-50 px-3 py-2 text-[13px] leading-relaxed whitespace-pre-line text-amber-950 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                    >
+                        {{ s.why }}
+                    </div>
+
+                    <p
+                        v-if="!s.criteria.length"
+                        class="mt-3 border-t pt-3 text-sm text-muted-foreground"
+                    >
+                        No criteria.
+                    </p>
+                    <div
+                        v-for="(c, ci) in s.criteria"
+                        :key="c.index"
+                        class="mt-3 border-t pt-3"
+                        :data-tour="
+                            si === 0 && ci === 0 ? 'annex-criterion' : undefined
+                        "
+                        data-test="annex-criterion"
+                    >
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex min-w-0 items-start gap-2.5">
+                                <CircleCheck
+                                    v-if="c.done"
+                                    class="mt-0.5 size-4.5 shrink-0 text-emerald-600"
+                                    aria-label="Done"
+                                />
+                                <Circle
+                                    v-else
+                                    class="mt-0.5 size-4.5 shrink-0 text-muted-foreground/70"
+                                    aria-label="Not done"
+                                />
+                                <div class="min-w-0">
+                                    <div class="text-sm">{{ c.text }}</div>
+                                    <CriterionLinkChips
+                                        v-if="!preview"
+                                        :links="c.links"
+                                    />
+                                </div>
+                            </div>
+                            <button
+                                v-if="canWrite && !preview"
+                                type="button"
+                                class="inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                                data-test="annex-add-entry"
+                                @click="
+                                    emit(
+                                        'openProgressModal',
+                                        s.id,
+                                        c.index,
+                                        c.text,
+                                    )
+                                "
+                            >
+                                <Plus class="size-3.5" aria-hidden="true" />
+                                Add Entry
+                            </button>
+                        </div>
+
+                        <ul v-if="shown(c).length" class="mt-2 space-y-2 pl-7">
+                            <li
+                                v-for="e in shown(c)"
+                                :key="e.id"
+                                class="border-l-2 py-1 pl-3"
+                                :class="STATUS[statusOf(e)].bar"
+                                :data-status="statusOf(e)"
+                                data-test="annex-entry"
+                            >
+                                <div
+                                    class="flex items-start justify-between gap-2"
+                                >
+                                    <div
+                                        class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+                                    >
+                                        <span
+                                            >{{
+                                                e.user?.name || 'Deleted user'
+                                            }}
+                                            ·
+                                            {{
+                                                formatKyivDateTime(e.created_at)
+                                            }}</span
+                                        >
+                                        <span
+                                            v-if="!preview"
+                                            class="rounded-md px-1.5 py-px text-[11px] font-medium"
+                                            :class="statusBadge(e)"
+                                            >{{ statusLabel(e) }}</span
+                                        >
+                                    </div>
+                                    <div
+                                        v-if="!preview"
+                                        class="flex shrink-0 items-center gap-1"
+                                    >
+                                        <button
+                                            v-if="canDecide(e)"
+                                            type="button"
+                                            class="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                                            title="Approve: the entry goes to the annex and the criterion is marked as done"
+                                            :disabled="busyId != null"
+                                            data-test="annex-approve"
+                                            @click="
+                                                emit(
+                                                    'approve',
+                                                    s.id,
+                                                    c.index,
+                                                    e,
+                                                )
+                                            "
+                                        >
+                                            Approve
+                                        </button>
+                                        <button
+                                            v-if="canDecide(e)"
+                                            type="button"
+                                            class="rounded-md border bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                                            title="Return the entry to the owner with a comment on what to change"
+                                            :disabled="busyId != null"
+                                            data-test="annex-return"
+                                            @click="
+                                                emit('return', s.id, c.index, e)
+                                            "
+                                        >
+                                            Return
+                                        </button>
+                                        <button
+                                            v-if="canDelete(e)"
+                                            type="button"
+                                            class="grid size-7 place-items-center rounded-md text-destructive hover:bg-destructive/10"
+                                            aria-label="Delete entry"
+                                            title="Delete entry"
+                                            :disabled="busyId != null"
+                                            data-test="annex-delete"
+                                            @click="
+                                                emit('delete', s.id, c.index, e)
+                                            "
+                                        >
+                                            <Trash2 class="size-4" />
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="mt-0.5 text-sm whitespace-pre-line">
+                                    {{ e.note }}
+                                </div>
+                                <EntryFiles
+                                    :files="e.files ?? []"
+                                    :caption="
+                                        entryCaption(
+                                            e.user?.name,
+                                            formatKyivDateTime(e.created_at),
+                                        )
+                                    "
+                                />
+                                <template v-if="!preview">
+                                    <ReturnedNote
+                                        v-if="e.curator_comment"
+                                        class="mt-2"
+                                        :comment="e.curator_comment"
+                                        :by="e.returned_by?.name"
+                                        :at="e.returned_at"
+                                        :active="statusOf(e) === 'rejected'"
+                                    />
+                                    <button
+                                        v-if="canResubmit(e)"
+                                        type="button"
+                                        class="mt-2 inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                                        data-test="annex-resubmit"
+                                        @click="
+                                            emit('resubmit', s.id, c.index, e)
+                                        "
+                                    >
+                                        <Pencil
+                                            class="size-3.5"
+                                            aria-hidden="true"
+                                        />
+                                        Edit and resubmit
+                                    </button>
+                                </template>
+                            </li>
+                        </ul>
+                        <p
+                            v-else
+                            class="mt-1 pl-7 text-sm text-muted-foreground"
+                        >
+                            {{
+                                preview
+                                    ? 'No approved entries.'
+                                    : 'No entries yet.'
+                            }}
+                        </p>
+                    </div>
+                </section>
+            </div>
+        </div>
+        <p v-else class="text-sm text-muted-foreground">
+            There are no skills in the PDP.
+        </p>
+    </template>
+    <p v-else class="text-sm text-muted-foreground">
+        Select a PDP to generate the Annex.
+    </p>
 </template>

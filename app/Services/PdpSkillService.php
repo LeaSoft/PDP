@@ -432,26 +432,36 @@ class PdpSkillService
         return $this->progressRepo->updateNote($entry, $note);
     }
 
-    public function buildAnnex(Pdp $pdp): array
+    /**
+     * The annex: skills, their criteria and the approved entries (the document).
+     * With $allEntries the Progress & Annex tab gets every entry with its status,
+     * who returned it and why, plus the criterion links and its done state.
+     */
+    public function buildAnnex(Pdp $pdp, bool $allEntries = false): array
     {
         $skills = $this->skillRepo->getSkillsOrderedForAnnex($pdp);
+        // One query for the whole PDP, grouped by skill and criterion
+        $entries = $this->progressRepo->entriesForSkills($skills->pluck('id')->all(), ! $allEntries)
+            ->groupBy(fn ($e) => $e->pdp_skill_id.':'.$e->criterion_index);
         $out = [];
         foreach ($skills as $s) {
             $items = $this->parseCriteriaItems((string)($s->criteria ?? ''));
             $criteria = [];
             foreach ($items as $i => $item) {
-                $entries = $this->progressRepo->approvedEntriesBySkillAndIndex((int)$s->id, (int)$i);
                 $criteria[] = [
                     'index' => $i,
                     'text' => $item['text'] ?? '',
                     'comment' => $item['comment'] ?? null,
-                    'entries' => $entries,
+                    'done' => (bool) ($item['done'] ?? false),
+                    'links' => $item['links'] ?? [],
+                    'entries' => ($entries->get($s->id.':'.$i) ?? collect())->values(),
                 ];
             }
             $out[] = [
                 'id' => $s->id,
                 'skill' => $s->skill,
                 'description' => $s->description,
+                'why' => $s->why,
                 'criteria' => $criteria,
                 'priority' => $s->priority,
                 'eta' => $s->eta,
