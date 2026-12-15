@@ -209,6 +209,21 @@ jobs:
             echo "📥 Compose | Pull latest images..."
             docker compose -f docker-compose.prod.yaml pull
 
+            # The new code runs against its own schema: migrate with the new image before
+            # it takes traffic. A failed migration stops the deploy (set -e) instead of
+            # going live with missing tables (PDP 28: progress files gave 500)
+            echo "🗄️ Database | Run migrations..."
+            docker compose -f docker-compose.prod.yaml up -d mysql
+            # A recreated or fresh MySQL needs a moment; ping answers 0 once it is up
+            for attempt in $(seq 1 30); do
+              if docker compose -f docker-compose.prod.yaml exec -T mysql mysqladmin ping -h 127.0.0.1 --silent > /dev/null 2>&1; then
+                break
+              fi
+              echo "⏳ Database | Waiting for MySQL (${attempt}/30)..."
+              sleep 2
+            done
+            docker compose -f docker-compose.prod.yaml run --rm --no-deps php php artisan migrate --force
+
             echo "🚀 Compose | Restart services..."
             docker compose -f docker-compose.prod.yaml up -d
 

@@ -17,6 +17,8 @@ class Notification extends Model
         'read_at',
     ];
 
+    protected $casts = ['read' => 'boolean', 'read_at' => 'datetime'];
+
     public function user() {
         return $this->belongsTo(User::class);
     }

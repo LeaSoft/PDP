@@ -210,7 +210,7 @@ class PdpSkillController extends Controller
             app(NotificationService::class)->send(
                 $userId,
                 'Progress confirmed',
-                "The mentor has confirmed your progress in the skill: {$skill->skill}",
+                ($request->user()->name ?: 'The mentor')." approved your progress entry in “{$skill->skill}”",
                 'success',
                 "/pdps/{$pdp->id}?skill={$skill->id}&criterion={$index}&entry={$entry->id}"
             );
@@ -242,7 +242,7 @@ class PdpSkillController extends Controller
             app(NotificationService::class)->send(
                 $userId,
                 'Your entry was returned',
-                "The mentor returned your entry for changes: {$skill->skill}",
+                ($request->user()->name ?: 'The mentor')." returned your progress entry in “{$skill->skill}” for changes",
                 'comment',
                 "/pdps/{$pdp->id}?skill={$skill->id}&criterion={$index}&entry={$entry->id}"
             );
