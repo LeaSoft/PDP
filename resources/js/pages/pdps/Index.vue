@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import HelpTip from '@/components/common/HelpTip.vue';
-import AnnexTab from '@/components/pdps/AnnexTab.vue';
+import AnnexTab, { type AnnexEntry } from '@/components/pdps/AnnexTab.vue';
 import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
 import EntryFiles from '@/components/pdps/EntryFiles.vue';
 import FileDropzone from '@/components/pdps/FileDropzone.vue';
@@ -202,25 +202,6 @@ const pendingEntries = computed(() =>
         0,
     ),
 );
-// Criteria with entries waiting for approval: listed above the annex, where the tab count points
-const pendingCriteria = computed(() =>
-    skills.value.flatMap((s) => {
-        const items = parseCriteriaItems(s.criteria);
-        return Object.entries(s.pending ?? {})
-            .filter(([i, n]) => Number(n) > 0 && items[Number(i)])
-            .map(([i, n]) => ({
-                skillId: s.id,
-                skill: s.skill,
-                index: Number(i),
-                text: items[Number(i)].text,
-                count: Number(n),
-            }));
-    }),
-);
-function openPendingCriterion(skillId: number, index: number) {
-    const s = skills.value.find((x) => x.id === skillId);
-    if (s) openProgressModal(s, index);
-}
 const pdpTabs = computed(() => [
     {
         key: 'Manage' as const,
@@ -478,8 +459,22 @@ const progressState = reactive<{
     loading: false,
 });
 
+// The Progress & Annex tab shows every entry: it follows changes made elsewhere
+// …and the skills: the tab's "waiting for approval" count comes from them
+function refreshAnnex(): Promise<void> {
+    const id = selectedPdpId.value;
+    if (!annex.value || !id) return Promise.resolve();
+    return Promise.all([loadAnnex(id), loadSkills(id)]).then(
+        () => {},
+        () => {
+            // the tab shows what it had
+        },
+    );
+}
+
 function closeProgressModal() {
     showProgressModal.value = false;
+    refreshAnnex();
     // "to approve" / "waiting for approval" marks follow what was done in the modal
     if (selectedPdpId.value)
         loadSkills(selectedPdpId.value).catch(() => {
@@ -558,10 +553,11 @@ async function openProgressModalFromAnnex(
     progressState.pdp_id = selectedPdp.value.id;
     progressState.skill_id = skillId;
     progressState.index = criterionIndex;
-    progressState.skill =
-        annex.value?.skills?.find((x: { id: number }) => x.id === skillId)
-            ?.skill ?? '';
-    progressState.links = [];
+    const annexSkill = annex.value?.skills?.find(
+        (x: { id: number }) => x.id === skillId,
+    );
+    progressState.skill = annexSkill?.skill ?? '';
+    progressState.links = annexSkill?.criteria?.[criterionIndex]?.links ?? [];
     progressState.text = criterionText;
     progressState.entries = [];
     progressState.newNote = '';
@@ -743,6 +739,7 @@ async function deleteProgressEntry(e: ProgressEntry) {
         // E.g. approved meanwhile: show it as it is now, without the delete icon
         await loadProgressEntries();
     }
+    refreshAnnex();
 }
 
 async function toggleCriterionDone(s: PdpSkill, index: number, done: boolean) {
@@ -792,6 +789,7 @@ function openReturn(e: ProgressEntry) {
     returnOpen.value = true;
 }
 async function onReturned() {
+    refreshAnnex();
     await loadProgressEntries();
     // The entry left the approvals queue: update the badge
     await refreshPendingApprovalsCount();
@@ -827,8 +825,58 @@ async function approveProgressEntry(id: number) {
             // shown on the next load
         });
     // The approved entry goes into the annex: refresh it if it was loaded
-    if (annex.value && selectedPdpId.value)
-        loadAnnex(selectedPdpId.value).catch(() => {});
+    refreshAnnex();
+}
+
+// Actions on an entry in the Progress & Annex tab: the same as in the entries
+// window, for the criterion the entry belongs to
+function targetCriterion(skillId: number, index: number) {
+    const s = annex.value?.skills?.find(
+        (x: { id: number }) => x.id === skillId,
+    );
+    progressState.pdp_id = selectedPdpId.value ?? 0;
+    progressState.skill_id = skillId;
+    progressState.index = index;
+    progressState.skill = s?.skill ?? '';
+    progressState.text = s?.criteria?.[index]?.text ?? '';
+    progressState.links = s?.criteria?.[index]?.links ?? [];
+    progressState.entries = [];
+}
+// The entry being approved or deleted from the tab: its buttons wait
+const annexBusyId = ref<number | null>(null);
+async function annexApprove(skillId: number, index: number, entry: AnnexEntry) {
+    if (annexBusyId.value !== null) return;
+    annexBusyId.value = entry.id;
+    try {
+        targetCriterion(skillId, index);
+        await approveProgressEntry(entry.id);
+        await refreshAnnex();
+    } finally {
+        annexBusyId.value = null;
+    }
+}
+function annexReturn(skillId: number, index: number, entry: AnnexEntry) {
+    targetCriterion(skillId, index);
+    openReturn(entry as ProgressEntry);
+}
+async function annexDelete(skillId: number, index: number, entry: AnnexEntry) {
+    if (annexBusyId.value !== null) return;
+    annexBusyId.value = entry.id;
+    try {
+        targetCriterion(skillId, index);
+        await deleteProgressEntry(entry as ProgressEntry);
+        await refreshAnnex();
+    } finally {
+        annexBusyId.value = null;
+    }
+}
+function annexResubmit(skillId: number, index: number, entry: AnnexEntry) {
+    targetCriterion(skillId, index);
+    openResubmit(entry as ProgressEntry);
+}
+function onResubmitChanged() {
+    refreshAnnex();
+    return loadProgressEntries();
 }
 
 const xsrf = () => {
@@ -920,8 +968,13 @@ async function loadCurators(pdpId: number) {
     curatorsState.value = state;
 }
 
+// Only the latest answer is shown: refreshes after quick actions may cross
+let annexSeq = 0;
 async function loadAnnex(pdpId: number) {
-    annex.value = await http(`/pdps/${pdpId}/annex.json`);
+    const mine = ++annexSeq;
+    // Every entry with its status (the tab); the download keeps the approved ones
+    const data = await http(`/pdps/${pdpId}/annex.json?all=1`);
+    if (mine === annexSeq) annex.value = data;
 }
 
 function filenameSafe(input: string): string {
@@ -1115,8 +1168,20 @@ async function downloadCurrentPdpAnnex() {
             await loadCurators(selectedPdpId.value);
         } catch {}
     }
+    // The document holds approved entries only (the tab shows them all)
+    const approvedOnly = (annex.value?.skills ?? []).map((s: any) => ({
+        ...s,
+        criteria: (s.criteria ?? []).map((c: any) => ({
+            ...c,
+            entries: (c.entries ?? []).filter(
+                (e: any) =>
+                    (e.status ?? (e.approved ? 'approved' : '')) === 'approved',
+            ),
+        })),
+    }));
     const payload = {
         ...(annex.value || {}),
+        skills: approvedOnly,
         owner:
             (selectedPdp.value as any)?.user ||
             (selectedPdpIsOwner.value ? { name: 'You' } : null),
@@ -1829,8 +1894,12 @@ async function refreshUnseen() {
             </span>
         </template>
 
+        <!-- Progress & Annex, md up: no scroll box here, so its skill list sticks to the window -->
         <div
             class="flex h-full flex-1 flex-col gap-6 overflow-x-auto rounded-xl p-4 md:p-6"
+            :class="{
+                'md:overflow-visible': isPdpPage && activeTab === 'Annex',
+            }"
         >
             <!-- PDP List: a card click opens the PDP page -->
             <PdpsLists
@@ -2131,11 +2200,17 @@ async function refreshUnseen() {
                         hide-heading
                         :selected-pdp="selectedPdp as any"
                         :annex="annex"
-                        :is-owner="selectedPdpIsOwner && !isClosed"
-                        :pending="isClosed ? [] : pendingCriteria"
-                        :is-mentor="selectedPdpIsCurator"
+                        :can-write="canWriteEntries"
+                        :can-review="canReviewEntries"
+                        :me-id="me?.id ?? null"
+                        :closed="isClosed"
+                        :busy-id="annexBusyId"
                         @openProgressModal="openProgressModalFromAnnex"
-                        @openPending="openPendingCriterion"
+                        @approve="annexApprove"
+                        @return="annexReturn"
+                        @delete="annexDelete"
+                        @resubmit="annexResubmit"
+                        @download="downloadCurrentPdpAnnex"
                     />
                 </div>
             </template>
@@ -2533,7 +2608,7 @@ async function refreshUnseen() {
                 :pdp-id="progressState.pdp_id"
                 :skill-id="progressState.skill_id"
                 :index="progressState.index"
-                @changed="loadProgressEntries"
+                @changed="onResubmitChanged"
             />
         </div>
     </AppLayout>

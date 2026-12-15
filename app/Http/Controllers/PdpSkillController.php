@@ -272,7 +272,8 @@ class PdpSkillController extends Controller
     public function annex(Request $request, Pdp $pdp)
     {
         $this->authorizePdp($request, $pdp);
-        $data = $this->service->buildAnnex($pdp);
+        // ?all=1: every entry with its status (the tab); otherwise the approved ones (the document)
+        $data = $this->service->buildAnnex($pdp, $request->boolean('all'));
         return response()->json($data);
     }
 

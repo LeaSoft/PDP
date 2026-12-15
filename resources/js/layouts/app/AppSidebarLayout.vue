@@ -12,7 +12,7 @@ defineProps<PageHeaderProps>();
 <template>
     <AppShell variant="sidebar">
         <AppSidebar />
-        <AppContent variant="sidebar" class="overflow-x-hidden md:border">
+        <AppContent variant="sidebar" class="overflow-x-clip md:border">
             <ImpersonationBanner />
             <AppSidebarHeader
                 :title="title"

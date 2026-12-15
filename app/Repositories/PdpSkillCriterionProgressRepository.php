@@ -17,14 +17,19 @@ class PdpSkillCriterionProgressRepository
             ->get();
     }
 
-    public function approvedEntriesBySkillAndIndex(int $skillId, int $index)
+    /** Entries of these skills, oldest first; only approved ones for the annex document. */
+    public function entriesForSkills(array $skillIds, bool $approvedOnly)
     {
+        if (! $skillIds) {
+            return collect();
+        }
+
         return PdpSkillCriterionProgress::query()
-            ->where('pdp_skill_id', $skillId)
-            ->where('criterion_index', $index)
-            ->where('approved', true)
-            ->with(['user:id,name,email', 'files'])
+            ->whereIn('pdp_skill_id', $skillIds)
+            ->when($approvedOnly, fn ($q) => $q->where('approved', true))
+            ->with(['user:id,name,email', 'returnedBy:id,name', 'files'])
             ->orderBy('created_at')
+            ->orderBy('id')
             ->get();
     }
 
