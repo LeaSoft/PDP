@@ -70,6 +70,8 @@ const props = defineProps<{
     closed?: boolean;
     /** The entry being approved or deleted: its buttons wait */
     busyId?: number | null;
+    /** The annex PDF is being made: the button waits */
+    downloading?: boolean;
     hideHeading?: boolean;
 }>();
 
@@ -255,8 +257,10 @@ watch([skills, preview], () => nextTick(track));
             </span>
             <button
                 type="button"
-                class="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                class="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60"
                 data-test="annex-tab-download"
+                :disabled="downloading"
+                :aria-busy="downloading"
                 @click="emit('download')"
             >
                 <Download class="size-4" aria-hidden="true" />
