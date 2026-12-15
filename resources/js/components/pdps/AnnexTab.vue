@@ -2,18 +2,19 @@
 // Progress & Annex: a sticky skill list (a dot where entries wait for approval;
 // the skill in view is highlighted) and every skill in full: criteria, links and
 // all entries with their status, files and what you may do with them.
-// "Annex preview" shows the document only: approved entries, no actions.
+// "Annex preview" shows the PDF as it is downloaded: approved entries as text,
+// without statuses, actions or files (files stay in the app).
+import HelpTip from '@/components/common/HelpTip.vue';
 import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
 import EntryFiles from '@/components/pdps/EntryFiles.vue';
 import ReturnedNote from '@/components/pdps/ReturnedNote.vue';
 import type { CriterionLink } from '@/utils/criteria';
-import { formatKyivDateTime } from '@/utils/date';
+import { formatKyivDate, formatKyivDateTime } from '@/utils/date';
 import { entryCaption, type ProgressFile } from '@/utils/progressFiles';
 import {
     Circle,
     CircleCheck,
     Download,
-    HelpCircle,
     Lightbulb,
     Pencil,
     Plus,
@@ -88,6 +89,13 @@ const emit = defineEmits<{
 
 const skills = computed<AnnexSkill[]>(() => props.annex?.skills ?? []);
 const preview = ref(false);
+// "Helen · 21.10.2026" (the time on hover), as in the PDF
+const byline = (e: AnnexEntry) =>
+    [e.user?.name || 'Deleted user', formatKyivDate(e.created_at)]
+        .filter(Boolean)
+        .join(' · ');
+const PREVIEW_HINT =
+    'The annex is the PDF attached to your PDP for the performance review. Only entries approved by a mentor go into it, as text: attached files stay in the app and are not added to the PDF. Turn this on to preview the PDF; turn it off to work with all entries, including waiting and returned ones.';
 
 type Status = 'pending' | 'approved' | 'rejected';
 const statusOf = (e: AnnexEntry): Status =>
@@ -223,27 +231,28 @@ watch([skills, preview], () => nextTick(track));
         <div
             class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
         >
-            <label
-                class="inline-flex cursor-pointer items-center gap-2 text-sm"
-            >
-                <input
-                    v-model="preview"
-                    type="checkbox"
-                    class="size-4 rounded border-border"
-                    data-test="annex-preview"
-                />
-                Annex preview
-                <span
-                    class="text-muted-foreground"
-                    title="Show the document as it is downloaded: approved entries only, without actions"
+            <span class="inline-flex items-center gap-2">
+                <label
+                    class="inline-flex cursor-pointer items-center gap-2 text-sm"
                 >
-                    <HelpCircle class="size-4" aria-hidden="true" />
-                    <span class="sr-only"
-                        >Shows the document as it is downloaded: approved
-                        entries only, without actions</span
-                    >
-                </span>
-            </label>
+                    <input
+                        v-model="preview"
+                        type="checkbox"
+                        class="size-4 rounded border-border"
+                        aria-describedby="annex-preview-hint"
+                        data-test="annex-preview"
+                    />
+                    Annex preview
+                </label>
+                <span id="annex-preview-hint" class="sr-only">{{
+                    PREVIEW_HINT
+                }}</span>
+                <HelpTip
+                    align="left"
+                    :text="PREVIEW_HINT"
+                    data-test="annex-preview-hint"
+                />
+            </span>
             <button
                 type="button"
                 class="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -383,10 +392,7 @@ watch([skills, preview], () => nextTick(track));
                                 />
                                 <div class="min-w-0">
                                     <div class="text-sm">{{ c.text }}</div>
-                                    <CriterionLinkChips
-                                        v-if="!preview"
-                                        :links="c.links"
-                                    />
+                                    <CriterionLinkChips :links="c.links" />
                                 </div>
                             </div>
                             <button
@@ -424,13 +430,10 @@ watch([skills, preview], () => nextTick(track));
                                         class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
                                     >
                                         <span
-                                            >{{
-                                                e.user?.name || 'Deleted user'
-                                            }}
-                                            ·
-                                            {{
+                                            :title="
                                                 formatKyivDateTime(e.created_at)
-                                            }}</span
+                                            "
+                                            >{{ byline(e) }}</span
                                         >
                                         <span
                                             v-if="!preview"
@@ -494,6 +497,7 @@ watch([skills, preview], () => nextTick(track));
                                     {{ e.note }}
                                 </div>
                                 <EntryFiles
+                                    v-if="!preview"
                                     :files="e.files ?? []"
                                     :caption="
                                         entryCaption(

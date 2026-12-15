@@ -21,7 +21,7 @@ import { getJsPdfCtor } from '@/composables/usePdfExport';
 import { usePendingApprovalsCount } from '@/composables/usePendingApprovalsCount';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { parseCriteriaItems, type CriterionLink } from '@/utils/criteria';
-import { formatKyivDateTime } from '@/utils/date';
+import { formatKyivDate, formatKyivDateTime } from '@/utils/date';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { getLeaSoftLogoCircular } from '@/utils/images';
 import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
@@ -1121,31 +1121,36 @@ async function buildAnnexPdf(JsPDFCtor: any, data: any) {
         addHeading(s.skill || 'Skill', 2);
         if (s.description) addText(String(s.description));
 
+        // As in the tab's "Annex preview": every criterion with its links, then
+        // its approved entries ("Helen · 21.10.2026" and the text) or a note that
+        // there are none. Attached files stay in the app and are not added.
         const crit = Array.isArray(s.criteria) ? s.criteria : [];
-        let anyEntries = false;
+        if (!crit.length) addText('No criteria.', 11, false, 6);
         for (const c of crit) {
+            addText(`• ${String(c.text || '')}`, 12, true, 2);
+            const links: CriterionLink[] = Array.isArray(c.links)
+                ? c.links
+                : [];
+            if (links.length)
+                addText(
+                    `Links: ${links.map((l) => (l.title ? `${l.title} (${l.url})` : l.url)).join(', ')}`,
+                    9,
+                    false,
+                    2,
+                );
             const entries = Array.isArray(c.entries) ? c.entries : [];
-            if (!entries.length) continue;
-            anyEntries = true;
-            // Criterion line
-            addText(`• ${String(c.text || '')}`, 12, true, 4);
+            if (!entries.length) addText('No approved entries.', 10, false, 4);
             for (const e of entries) {
-                const when = formatKyivDateTime(e.created_at);
-                const author = e.user?.name ? ` · ${e.user.name}` : '';
-                addText(`${when}${author}`, 10, false, 2);
+                const by = [
+                    e.user?.name || 'Deleted user',
+                    formatKyivDate(e.created_at),
+                ]
+                    .filter(Boolean)
+                    .join(' · ');
+                addText(by, 10, false, 2);
                 if (e.note) addText(String(e.note), 11, false, 6);
-                // Files are in the app; the annex names them
-                const files = Array.isArray(e.files) ? e.files : [];
-                if (files.length)
-                    addText(
-                        `Files: ${files.map((f: { name: string }) => f.name).join(', ')}`,
-                        10,
-                        false,
-                        6,
-                    );
             }
         }
-        if (!anyEntries) addText('No approved entries.', 12, false, 6);
         addSpacer(6);
     }
 
