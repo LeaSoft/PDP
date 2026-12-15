@@ -68,7 +68,7 @@ const PUBLISH_HELP =
 // Your drafts come with your PDPs; they have their own tab
 const drafts = computed(() => props.pdps.filter((p) => p.is_draft));
 // Closed PDPs (status Done) go to "Completed" at the end of each list
-const isClosed = (p: Pdp) => p.status === 'Done';
+const isClosed = (p: Pdp) => !p.is_draft && p.status === 'Done';
 const byClosed = (a: Pdp, b: Pdp) => Number(isClosed(a)) - Number(isClosed(b));
 const ownedPdps = computed(() =>
     props.pdps.filter((p) => !p.is_draft).sort(byClosed),

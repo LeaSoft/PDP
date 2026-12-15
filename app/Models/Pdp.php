@@ -68,11 +68,24 @@ class Pdp extends Model
         return $this->belongsTo(PdpTemplate::class, 'template_id');
     }
 
+    /**
+     * For a write that must not land on a closed PDP: call inside DB::transaction.
+     * The row is read again under a lock, so it waits for a close happening at the
+     * same moment and then refuses (422) instead of changing a closed PDP.
+     */
+    public function lockOpen(): self
+    {
+        $fresh = self::query()->lockForUpdate()->findOrFail($this->id);
+        abort_if($fresh->isFinalized(), 422, 'The PDP is closed; reopen it to make changes');
+
+        return $fresh;
+    }
+
     public function isFinalized(): bool
     {
-        // Consider PDP finalized when status is 'Done'.
-        // Can be extended to include other statuses if business rules change.
-        return $this->status === 'Done';
+        // Closed with "Close PDP" (status Done). A draft is never closed: one saved
+        // as Done before closing existed stays editable
+        return ! $this->is_draft && $this->status === 'Done';
     }
 
     /** Published PDPs only: drafts are visible to their creator alone. */
