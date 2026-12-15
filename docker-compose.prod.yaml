@@ -57,6 +57,25 @@ services:
       - storage:/var/www/html/storage
       - ./.env:/var/www/html/.env:ro
 
+  # Laravel's scheduler (php artisan schedule:work): nightly clean-up of the activity
+  # log (two months kept). Same image and .env as php
+  scheduler:
+    image: ghcr.io/leasoft/pdp-php:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_VERSION: ${IMAGE_TAG:-unknown}
+    networks:
+      - app
+    depends_on:
+      - mysql
+    command: ["php", "artisan", "schedule:work"]
+    volumes:
+      - storage:/var/www/html/storage
+      - ./.env:/var/www/html/.env:ro
+
   nginx:
     image: ghcr.io/leasoft/pdp-nginx:${IMAGE_TAG:-latest}
     restart: unless-stopped

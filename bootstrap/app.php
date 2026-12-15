@@ -3,6 +3,8 @@
 use App\Http\Controllers\HealthController;
 use App\Http\Middleware\EnsureDatabaseIsMigrated;
 use App\Http\Middleware\EnsureSuperAdmin;
+use App\Http\Middleware\GuardImpersonation;
+use App\Http\Middleware\LogActivity;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
@@ -28,9 +30,13 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             HandleAppearance::class,
+            // First: it may end a "Login as" session or refuse the request, and the
+            // page data (Inertia) and the activity log must see the outcome
+            GuardImpersonation::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             EnsureDatabaseIsMigrated::class,
+            LogActivity::class,
         ]);
 
         // Register route middleware aliases

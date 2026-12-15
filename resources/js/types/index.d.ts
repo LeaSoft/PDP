@@ -4,6 +4,8 @@ import type { LucideIcon } from 'lucide-vue-next';
 export interface Auth {
     user: User;
     googleLinked: boolean;
+    /** "Login as": the super admin behind this session, else null */
+    impersonator?: { id: number; name: string; email: string } | null;
 }
 
 export interface BreadcrumbItem {
