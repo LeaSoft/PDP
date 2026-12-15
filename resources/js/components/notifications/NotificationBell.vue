@@ -1,93 +1,165 @@
 <script setup lang="ts">
+// The bell and its "Notifications" panel: the latest notifications, unread ones
+// highlighted, "Mark all as read". A click outside, Escape or the bell closes it;
+// opening a notification marks it read and goes to its page.
+import { notifyError } from '@/composables/useNotify';
+import { formatKyivDateTime } from '@/utils/date';
 import axios from 'axios';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { Bell } from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+
+type Notification = {
+    id: number;
+    title: string;
+    message?: string | null;
+    type?: string;
+    url?: string | null;
+    read: boolean | number;
+    created_at: string;
+};
 
 const open = ref(false);
-const notifications = ref([]);
+const items = ref<Notification[]>([]);
 const unreadCount = ref(0);
-const listRef = ref<HTMLElement | null>(null);
-const showFade = ref(false);
+const loading = ref(false);
+const failed = ref(false);
+const root = ref<HTMLElement | null>(null);
+const bell = ref<HTMLButtonElement | null>(null);
+const panel = ref<HTMLElement | null>(null);
 
-const load = async () => {
-    const res = await axios.get('/notifications.unread.json');
-    notifications.value = res.data;
-    unreadCount.value = res.data.filter((n) => n.read === 0).length;
-};
+const isUnread = (n: Notification) => !n.read;
+const hasUnread = computed(() => items.value.some(isUnread));
 
-onMounted(() => {
-    load(); // <-- load count immediately on header load
-});
-
-// Listen for global notifications state changes (e.g., when user views PDP criterion)
-const onNotificationsChanged = () => {
-    // Refresh unread counter silently
-    load();
-};
-
-onMounted(() => {
-    window.addEventListener(
-        'notifications:changed',
-        onNotificationsChanged as any,
-    );
-});
-
-onBeforeUnmount(() => {
-    window.removeEventListener(
-        'notifications:changed',
-        onNotificationsChanged as any,
-    );
-});
-
-const toggle = () => {
-    open.value = !open.value;
-
-    if (open.value) {
-        load().then(() => {
-            requestAnimationFrame(() => updateFade());
-        });
+// The badge: every unread one (the panel shows the latest 50). Only the latest
+// answer counts, so one from before "Mark all as read" can't bring the number back
+let countSeq = 0;
+async function loadCount() {
+    const mine = ++countSeq;
+    try {
+        const res = await axios.get('/notifications.unread-count.json');
+        if (mine === countSeq) unreadCount.value = Number(res.data?.count) || 0;
+    } catch {
+        // Keep the last count: a hiccup must not hide unread notifications
     }
-};
+}
 
-const markAsRead = async (id: number) => {
-    await axios.post(`/notifications/${id}/read`);
-    await load();
-};
+// Only the latest answer is shown (the panel can be reopened while loading)
+let seq = 0;
+async function loadList() {
+    const mine = ++seq;
+    loading.value = true;
+    failed.value = false;
+    try {
+        const res = await axios.get('/notifications.json');
+        if (mine !== seq) return;
+        items.value = Array.isArray(res.data) ? res.data : [];
+    } catch {
+        if (mine === seq) failed.value = true;
+    } finally {
+        if (mine === seq) loading.value = false;
+    }
+}
 
-const markAllAsRead = async () => {
-    await axios.post('/notifications/read-all');
+async function show() {
+    open.value = true;
+    await nextTick();
+    panel.value?.focus();
+    await Promise.all([loadList(), loadCount()]);
+}
+function hide(returnFocus = false) {
+    if (!open.value) return;
+    open.value = false;
+    if (returnFocus) bell.value?.focus();
+}
+function toggle() {
+    if (open.value) hide();
+    else show();
+}
 
-    // Update UI immediately
-    // We fetch only unread notifications for this bell,
-    // so after marking all as read the visible list should be empty.
-    notifications.value = [];
-    unreadCount.value = 0;
-    updateFade();
-};
+// Pages that show their own unread marks (the PDP page) refresh them
+function announceRead() {
+    window.dispatchEvent(new CustomEvent('notifications:read'));
+}
 
-const openNotification = async (n) => {
-    await markAsRead(n.id);
+// Marks only what the panel shows (up to its newest one): a notification that
+// arrived meanwhile stays unread. The button waits for the list to load.
+const marking = ref(false);
+async function markAllAsRead() {
+    if (loading.value || marking.value || !items.value.length) return;
+    marking.value = true;
+    // A badge answer read before this must not bring the number back
+    countSeq++;
+    const upTo = Math.max(...items.value.map((n) => n.id));
+    try {
+        await axios.post('/notifications/read-all', { up_to: upTo });
+        items.value = items.value.map((n) => ({ ...n, read: true }));
+        announceRead();
+    } catch (e: any) {
+        notifyError(
+            'Couldn’t mark notifications as read: ' +
+                (e?.response?.data?.message || e?.message || 'Error'),
+        );
+    } finally {
+        marking.value = false;
+    }
+    await Promise.all([loadList(), loadCount()]);
+}
 
+async function openNotification(n: Notification) {
+    if (isUnread(n)) {
+        try {
+            await axios.post(`/notifications/${n.id}/read`);
+            n.read = true;
+            announceRead();
+        } catch {
+            // Going to the page matters more; it stays unread
+        }
+    }
     if (n.url) {
         window.location.href = n.url;
+        return;
     }
-};
-const updateFade = () => {
-    const el = listRef.value;
-    if (!el) return;
+    loadCount();
+}
 
-    showFade.value = el.scrollTop + el.clientHeight < el.scrollHeight - 5;
-};
+// A click anywhere outside the bell and the panel closes it
+function onPointerDown(e: PointerEvent) {
+    if (open.value && root.value && !root.value.contains(e.target as Node))
+        hide();
+}
+// Escape closes it wherever the focus is
+function onKeydown(e: KeyboardEvent) {
+    if (open.value && e.key === 'Escape') {
+        e.stopPropagation();
+        hide(true);
+    }
+}
+// Something marked notifications read elsewhere (e.g. the PDP page): the badge follows
+function onChanged() {
+    loadCount();
+    if (open.value) loadList();
+}
 
-const onScroll = () => updateFade();
+onMounted(() => {
+    loadCount();
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeydown);
+    window.addEventListener('notifications:changed', onChanged);
+});
+onBeforeUnmount(() => {
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('keydown', onKeydown);
+    window.removeEventListener('notifications:changed', onChanged);
+});
 
-const hasUnread = computed(() => notifications.value.some((n) => n.read === 0));
+const text = (n: Notification) => n.message || n.title;
+const when = (iso: string) => formatKyivDateTime(iso);
 </script>
 
 <template>
-    <div class="relative">
-        <!-- 🛎️ Bell Icon -->
+    <div ref="root" class="relative">
         <button
-            @click="toggle"
+            ref="bell"
             type="button"
             title="Notifications"
             :aria-label="
@@ -95,169 +167,132 @@ const hasUnread = computed(() => notifications.value.some((n) => n.read === 0));
                     ? `Notifications, ${unreadCount} unread`
                     : 'Notifications'
             "
+            aria-haspopup="dialog"
+            :aria-expanded="open"
+            aria-controls="notifications-panel"
             class="relative inline-grid size-9.5 place-items-center rounded-[10px] border bg-background text-foreground transition-colors hover:bg-muted"
+            data-test="notification-bell"
+            @click="toggle"
         >
-            <!-- Heroicon Bell -->
-            <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke-width="2"
-                stroke="currentColor"
-                class="size-[18px]"
-            >
-                <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    d="M14.857 17.657c-.628.33-1.346.513-2.107.513-1.645 0-3.067-.943-3.685-2.302M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9z"
-                />
-            </svg>
-
-            <!-- Badge -->
+            <Bell class="size-[18px]" aria-hidden="true" />
             <span
                 v-if="unreadCount > 0"
-                class="absolute -top-1.5 -right-1.5 rounded-full border-2 border-background bg-red-500 px-1.5 text-[11px] leading-4 font-bold text-white"
+                class="absolute -top-1.5 -right-1.5 min-w-5 rounded-full border-2 border-background bg-red-500 px-1 text-center text-[11px] leading-4 font-bold text-white tabular-nums"
                 aria-hidden="true"
+                >{{ unreadCount > 99 ? '99+' : unreadCount }}</span
             >
-                {{ unreadCount }}
-            </span>
         </button>
 
-        <!-- Dropdown -->
         <Transition
             enter-active-class="transition ease-out duration-150"
-            enter-from-class="opacity-0 -translate-y-2"
+            enter-from-class="opacity-0 -translate-y-1"
             enter-to-class="opacity-100 translate-y-0"
             leave-active-class="transition ease-in duration-100"
             leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 -translate-y-2"
+            leave-to-class="opacity-0 -translate-y-1"
         >
             <div
                 v-if="open"
-                ref="listRef"
-                @scroll="onScroll"
-                class="no-scrollbar absolute top-12 right-0 z-50 h-[calc(100vh-5rem)] w-72 overflow-y-auto rounded-2xl bg-white p-1 shadow-lg dark:bg-gray-800"
+                id="notifications-panel"
+                ref="panel"
+                role="dialog"
+                aria-labelledby="notifications-title"
+                tabindex="-1"
+                class="absolute top-12 right-0 z-50 flex max-h-[min(70vh,32rem)] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg outline-none"
+                data-test="notification-panel"
             >
-                <button
-                    v-if="hasUnread"
-                    @click="markAllAsRead"
-                    class="group relative mt-3 mb-2 ml-auto flex items-center gap-2 overflow-hidden rounded-xl border border-gray-200/60 bg-white/60 px-4 py-1.5 text-sm font-medium text-gray-600 shadow-sm backdrop-blur-md transition-all duration-300 ease-out hover:scale-[1.03] hover:border-blue-300/70 hover:bg-blue-50/40 hover:text-blue-700 hover:shadow-md active:scale-[0.98] dark:border-gray-600/40 dark:bg-gray-700/40 dark:text-gray-300 dark:hover:border-blue-500/40 dark:hover:bg-blue-900/20 dark:hover:text-blue-300"
+                <div
+                    class="flex items-center justify-between gap-3 border-b px-4 py-3"
                 >
-                    <!-- Radial highlight -->
-                    <span
-                        class="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-70"
-                        style="
-                            background: radial-gradient(
-                                circle at center,
-                                rgba(80, 138, 255, 0.35),
-                                transparent 70%
-                            );
-                        "
-                    ></span>
-
-                    <!-- Glimmer sweep -->
-                    <span
-                        class="pointer-events-none absolute top-0 left-[-40%] h-full w-1/3 -skew-x-12 transform bg-white/30 opacity-0 transition-all duration-700 ease-out group-hover:translate-x-[220%] group-hover:opacity-40 dark:bg-white/10"
-                    ></span>
-
-                    <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke-width="1.5"
-                        stroke="currentColor"
-                        class="relative h-4 w-4 transition-all duration-300 group-hover:scale-125 group-hover:text-blue-600 dark:group-hover:text-blue-300"
+                    <h2 id="notifications-title" class="text-sm font-semibold">
+                        Notifications
+                    </h2>
+                    <button
+                        v-if="hasUnread || unreadCount > 0"
+                        type="button"
+                        class="text-sm font-medium text-primary hover:underline disabled:opacity-50 disabled:hover:no-underline"
+                        :disabled="loading || marking || !items.length"
+                        data-test="notifications-read-all"
+                        @click="markAllAsRead"
                     >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            d="M4.5 12.75l6 6 9-13.5"
-                        />
-                    </svg>
-
-                    <span class="relative">Mark all as read</span>
-                </button>
-                <p
-                    v-if="notifications.length === 0"
-                    class="p-4 text-center text-gray-500"
-                >
-                    No new notifications
-                </p>
-
-                <div
-                    v-for="n in notifications"
-                    :key="n.id"
-                    @click="openNotification(n)"
-                    :class="[
-                        'group mb-3 cursor-pointer rounded-2xl border p-4 backdrop-blur-xl transition-all duration-300',
-                        'shadow-[0_4px_22px_-6px_rgba(0,0,0,0.10)] hover:-translate-y-0.5 hover:shadow-[0_6px_30px_-4px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_22px_-6px_rgba(0,0,0,0.35)] dark:hover:shadow-[0_6px_30px_-4px_rgba(0,0,0,0.5)]',
-                        n.type === 'success' &&
-                            'border-green-200/50 bg-green-50/70 hover:bg-green-50/90 dark:border-green-900/45 dark:bg-green-950/35 dark:hover:bg-green-900/40',
-                        n.type === 'comment' &&
-                            'border-blue-200/50 bg-blue-50/70 hover:bg-blue-50/90 dark:border-blue-900/45 dark:bg-blue-950/35 dark:hover:bg-blue-900/40',
-                        n.type === 'warning' &&
-                            'border-yellow-200/50 bg-yellow-50/70 hover:bg-yellow-50/90 dark:border-yellow-900/45 dark:bg-yellow-950/35 dark:hover:bg-yellow-900/40',
-                        n.type === 'info' &&
-                            'border-gray-200/50 bg-gray-50/70 hover:bg-gray-50/90 dark:border-gray-700/60 dark:bg-gray-900/40 dark:hover:bg-gray-800/60',
-                    ]"
-                >
-                    <div class="flex items-start gap-3">
-                        <div class="mt-1 shrink-0">
-                            <div
-                                v-if="n.type === 'success'"
-                                class="flex h-8 w-8 items-center justify-center rounded-xl bg-green-100 text-lg text-green-600 shadow-inner dark:bg-green-900/45 dark:text-green-300"
-                            >
-                                ✓
-                            </div>
-
-                            <div
-                                v-else-if="n.type === 'comment'"
-                                class="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-100 text-lg text-blue-600 shadow-inner dark:bg-blue-900/45 dark:text-blue-300"
-                            >
-                                💬
-                            </div>
-
-                            <div
-                                v-else-if="n.type === 'warning'"
-                                class="flex h-8 w-8 items-center justify-center rounded-xl bg-yellow-100 text-lg text-yellow-700 shadow-inner dark:bg-yellow-900/45 dark:text-yellow-300"
-                            >
-                                ⚠️
-                            </div>
-
-                            <div
-                                v-else
-                                class="flex h-8 w-8 items-center justify-center rounded-xl bg-gray-200 text-lg text-gray-700 shadow-inner dark:bg-gray-700 dark:text-gray-300"
-                            >
-                                !
-                            </div>
-                        </div>
-
-                        <div class="flex-1">
-                            <h3
-                                class="text-[15px] leading-tight font-semibold text-gray-900 dark:text-gray-100"
-                            >
-                                {{ n.title }}
-                            </h3>
-
-                            <p
-                                class="mt-1 text-[13px] leading-relaxed text-gray-700 dark:text-gray-300"
-                            >
-                                {{ n.message }}
-                            </p>
-
-                            <p
-                                class="mt-2 text-[11px] text-gray-400 dark:text-gray-500"
-                            >
-                                {{ new Date(n.created_at).toLocaleString() }}
-                            </p>
-                        </div>
-                    </div>
+                        Mark all as read
+                    </button>
                 </div>
-                <!-- Bottom fade overlay -->
-                <div
-                    v-show="showFade"
-                    class="pointer-events-none absolute right-0 bottom-0 left-0 h-16 bg-gradient-to-t from-white to-transparent transition-opacity duration-300 dark:from-gray-800"
-                ></div>
+
+                <div class="min-h-0 flex-1 overflow-y-auto">
+                    <p
+                        v-if="loading && !items.length"
+                        class="px-4 py-6 text-center text-sm text-muted-foreground"
+                    >
+                        Loading…
+                    </p>
+                    <p
+                        v-else-if="failed && !items.length"
+                        class="px-4 py-6 text-center text-sm text-muted-foreground"
+                    >
+                        Couldn’t load notifications.
+                        <button
+                            type="button"
+                            class="font-medium text-primary hover:underline"
+                            @click="loadList"
+                        >
+                            Try again
+                        </button>
+                    </p>
+                    <p
+                        v-else-if="!items.length"
+                        class="px-4 py-6 text-center text-sm text-muted-foreground"
+                    >
+                        No notifications yet.
+                    </p>
+                    <p
+                        v-if="failed && items.length"
+                        class="border-b px-4 py-2 text-xs text-muted-foreground"
+                        role="status"
+                    >
+                        Couldn’t refresh: this list may be out of date.
+                        <button
+                            type="button"
+                            class="font-medium text-primary hover:underline"
+                            @click="loadList"
+                        >
+                            Try again
+                        </button>
+                    </p>
+                    <ul v-if="items.length" class="divide-y">
+                        <li v-for="n in items" :key="n.id">
+                            <button
+                                type="button"
+                                class="flex w-full items-start gap-3 px-4 py-3 text-left text-sm transition-colors"
+                                :class="
+                                    isUnread(n)
+                                        ? 'bg-emerald-50 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/30'
+                                        : 'hover:bg-muted'
+                                "
+                                :data-unread="isUnread(n) || undefined"
+                                data-test="notification-item"
+                                @click="openNotification(n)"
+                            >
+                                <Bell
+                                    class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                                    aria-hidden="true"
+                                />
+                                <span class="min-w-0 flex-1">
+                                    <span class="block break-words">
+                                        <span v-if="isUnread(n)" class="sr-only"
+                                            >Unread:
+                                        </span>
+                                        {{ text(n) }}
+                                    </span>
+                                    <span
+                                        class="mt-0.5 block text-xs text-muted-foreground"
+                                        >{{ when(n.created_at) }}</span
+                                    >
+                                </span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
             </div>
         </Transition>
     </div>

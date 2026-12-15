@@ -45,7 +45,15 @@ import {
     Trash2,
     X,
 } from 'lucide-vue-next';
-import { computed, onMounted, reactive, ref, watch, type Ref } from 'vue';
+import {
+    computed,
+    onBeforeUnmount,
+    onMounted,
+    reactive,
+    ref,
+    watch,
+    type Ref,
+} from 'vue';
 
 // Types
 export type Pdp = {
@@ -527,6 +535,15 @@ async function openProgressModal(s: PdpSkill, index: number) {
         }
     } catch {}
 }
+
+// Read in the bell (one, or "Mark all as read"): the approved / commented marks follow
+const onNotificationsRead = () => refreshUnseen();
+onMounted(() =>
+    window.addEventListener('notifications:read', onNotificationsRead),
+);
+onBeforeUnmount(() =>
+    window.removeEventListener('notifications:read', onNotificationsRead),
+);
 
 async function openProgressModalFromAnnex(
     skillId: number,
@@ -1711,9 +1728,13 @@ function parseUnseenType(t: string | undefined | null): UnseenType | null {
     return null;
 }
 
+// Only the latest answer counts: an older one must not bring back read marks
+let unseenSeq = 0;
 async function refreshUnseen() {
+    const mine = ++unseenSeq;
     try {
         const data = await http('/notifications.unread.json');
+        if (mine !== unseenSeq) return;
         const map: Record<string, { ids: number[]; types: UnseenType[] }> = {};
         const byPdp: Record<number, { approved: number; commented: number }> =
             {};
@@ -1762,6 +1783,7 @@ async function refreshUnseen() {
         unseenByCriterion.value = map;
         unseenByPdp.value = byPdp;
     } catch {
+        if (mine !== unseenSeq) return;
         unseenByCriterion.value = {};
         unseenByPdp.value = {};
     }

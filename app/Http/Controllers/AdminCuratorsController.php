@@ -90,7 +90,7 @@ class AdminCuratorsController extends Controller
         app(NotificationService::class)->send(
             (int)$user->id,
             'Nudge from Admin',
-            'Please review your pending entries and approvals.',
+            'The admin asks you to review your pending entries and approvals.',
             'warning',
             url('/pdps?tab=mentees')
         );
