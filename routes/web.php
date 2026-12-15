@@ -18,6 +18,8 @@ use App\Http\Controllers\AdminDashboardController;
 use Inertia\Inertia as InertiaFacade;
 use App\Http\Controllers\AdminEntriesController;
 use App\Http\Controllers\AdminCuratorsController;
+use App\Http\Controllers\AdminActivityLogController;
+use App\Http\Controllers\AdminImpersonationController;
 use App\Http\Controllers\AdminUsersController;
 use App\Http\Controllers\AdminPdpsController;
 
@@ -155,6 +157,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 require __DIR__.'/settings.php';
 require __DIR__.'/auth.php';
 
+// Back from "Login as" (the session is the other user's, so not in the admin group)
+Route::post('/login-as/stop', [AdminImpersonationController::class, 'stop'])->middleware('auth')->name('login-as.stop');
+
 // Admin area (Super Admin only)
 Route::prefix('admin')
     ->middleware(['auth', 'verified', 'super_admin'])
@@ -172,6 +177,8 @@ Route::prefix('admin')
         Route::get('/curators', function () { return InertiaFacade::render('admin/AdminCuratorsList'); });
         Route::get('/users', function () { return InertiaFacade::render('admin/AdminUsersList'); });
         Route::get('/pdps', function () { return InertiaFacade::render('admin/AdminPdpsList'); });
+        Route::get('/logs', function () { return InertiaFacade::render('admin/AdminLogsList'); });
+        Route::get('/logs.json', [AdminActivityLogController::class, 'index']);
 
         // Drill-down API endpoints (JSON)
         Route::get('/entries.json', [AdminEntriesController::class, 'index']);
@@ -179,5 +186,6 @@ Route::prefix('admin')
         Route::post('/curators/{user}/nudge.json', [AdminCuratorsController::class, 'nudge'])->whereNumber('user');
         Route::get('/users.json', [AdminUsersController::class, 'index']);
         Route::put('/users/{user}/roles.json', [AdminUsersController::class, 'updateRoles'])->whereNumber('user');
+        Route::post('/users/{user}/login-as.json', [AdminImpersonationController::class, 'start'])->whereNumber('user');
         Route::get('/pdps.json', [AdminPdpsController::class, 'index']);
     });

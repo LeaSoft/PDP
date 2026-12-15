@@ -152,8 +152,12 @@ watch(open, (isOpen) => {
 onBeforeUnmount(() => document.removeEventListener('keydown', onDialogKeydown));
 
 onMounted(async () => {
-    const user = (page.props.auth as { user: User | null } | undefined)?.user;
-    if (user && user.pro_level_key === null) {
+    const auth = page.props.auth as
+        | { user: User | null; impersonator?: unknown }
+        | undefined;
+    const user = auth?.user;
+    // The starting level is the person's own choice: not offered under "Login as"
+    if (user && user.pro_level_key === null && !auth?.impersonator) {
         await loadLevels();
         open.value = true;
         focusSelected();

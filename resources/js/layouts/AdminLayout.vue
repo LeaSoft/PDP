@@ -16,6 +16,7 @@ const tabs: AdminTab[] = [
     { label: 'Entries', href: '/admin/entries' },
     { label: 'Mentors', href: '/admin/curators' },
     { label: 'PDPs', href: '/admin/pdps' },
+    { label: 'Logs', href: '/admin/logs' },
 ];
 
 const page = usePage();

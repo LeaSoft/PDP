@@ -3,7 +3,14 @@
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
+
+// The activity log keeps two months (ActivityLog::KEEP_MONTHS): older rows go every night
+Schedule::command('model:prune', ['--model' => [\App\Models\ActivityLog::class]])
+    ->dailyAt('03:30')
+    ->onOneServer()
+    ->withoutOverlapping();
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());

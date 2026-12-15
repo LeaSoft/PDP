@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import AdminTable from '@/components/admin/AdminTable.vue';
+import LoginAsDialog from '@/components/admin/LoginAsDialog.vue';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AdminLayout from '@/layouts/AdminLayout.vue';
-import { fetchJson } from '@/lib/csrf';
+import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
 import type { AppPageProps } from '@/types';
 import { Head, router, usePage } from '@inertiajs/vue3';
+import { LogIn } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
 type Row = {
@@ -134,10 +136,32 @@ async function setUserLevel(row: Row, levelKey: string) {
             typeof res?.key === 'string' ? res.key : row.current_level_key;
         notifySuccess(`Level for ${row.name} updated`);
     } catch (e: any) {
-        notifyError(e?.message || 'Failed to update level');
+        notifyError(jsonErrorMessage(e, 'Failed to update level'));
         await load();
     } finally {
         changingLevelFor.value = null;
+    }
+}
+
+// "Login as": work in their account to debug it; a bar leads back
+const loginAsRow = ref<Row | null>(null);
+const loggingInAs = ref(false);
+async function loginAs() {
+    const row = loginAsRow.value;
+    if (!row || loggingInAs.value) return;
+    loggingInAs.value = true;
+    try {
+        const res = await fetchJson(
+            `/admin/users/${row.user_id}/login-as.json`,
+            {
+                method: 'POST',
+            },
+        );
+        window.location.assign(res?.redirect || '/dashboard');
+    } catch (e: any) {
+        notifyError(jsonErrorMessage(e, 'Couldn’t log in as this user'));
+        loggingInAs.value = false;
+        loginAsRow.value = null;
     }
 }
 
@@ -152,7 +176,7 @@ async function setRole(row: Row, role: Role, value: boolean) {
         row.is_moderator = Boolean(res?.is_moderator);
         notifySuccess(`Roles for ${row.name} updated`);
     } catch (e: any) {
-        notifyError(e?.message || 'Failed to update roles');
+        notifyError(jsonErrorMessage(e, 'Failed to update roles'));
         await load();
     } finally {
         changingRolesFor.value = null;
@@ -245,31 +269,46 @@ onMounted(() => {
                 <span>{{ levelLabel(row.current_level_key) }}</span>
             </template>
             <template #cell:actions="{ row }">
-                <select
-                    class="w-full rounded border border-border/80 bg-background px-2 py-1 text-xs text-foreground"
-                    :value="row.pro_level_key ?? ''"
-                    :disabled="
-                        changingLevelFor === row.user_id || levels.length === 0
-                    "
-                    @change="
-                        setUserLevel(
-                            row,
-                            String(
-                                ($event.target as HTMLSelectElement).value ||
-                                    '',
-                            ),
-                        )
-                    "
-                >
-                    <option value="" disabled>Select level…</option>
-                    <option
-                        v-for="lvl in levels"
-                        :key="lvl.key"
-                        :value="lvl.key"
+                <div class="flex items-center gap-1.5">
+                    <select
+                        class="min-w-0 flex-1 rounded border border-border/80 bg-background px-2 py-1 text-xs text-foreground"
+                        :value="row.pro_level_key ?? ''"
+                        :disabled="
+                            changingLevelFor === row.user_id ||
+                            levels.length === 0
+                        "
+                        @change="
+                            setUserLevel(
+                                row,
+                                String(
+                                    ($event.target as HTMLSelectElement)
+                                        .value || '',
+                                ),
+                            )
+                        "
                     >
-                        {{ lvl.title }}
-                    </option>
-                </select>
+                        <option value="" disabled>Select level…</option>
+                        <option
+                            v-for="lvl in levels"
+                            :key="lvl.key"
+                            :value="lvl.key"
+                        >
+                            {{ lvl.title }}
+                        </option>
+                    </select>
+                    <button
+                        v-if="!row.super_admin && row.user_id !== currentUserId"
+                        type="button"
+                        class="inline-grid size-7 shrink-0 place-items-center rounded-md border border-border/80 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary disabled:opacity-50"
+                        :title="`Log in as ${row.name}`"
+                        :aria-label="`Log in as ${row.name}`"
+                        :disabled="loggingInAs"
+                        data-test="login-as"
+                        @click="loginAsRow = row"
+                    >
+                        <LogIn class="size-4" aria-hidden="true" />
+                    </button>
+                </div>
             </template>
             <template #cell:roles="{ row }">
                 <div class="flex flex-col gap-1 text-xs">
@@ -309,5 +348,11 @@ onMounted(() => {
                 </div>
             </template>
         </AdminTable>
+        <LoginAsDialog
+            :user="loginAsRow"
+            :busy="loggingInAs"
+            @cancel="loginAsRow = null"
+            @confirm="loginAs"
+        />
     </AdminLayout>
 </template>
