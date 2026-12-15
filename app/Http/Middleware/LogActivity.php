@@ -41,6 +41,8 @@ class LogActivity
         'PdpController@update' => 'Edited a PDP',
         'PdpController@destroy' => 'Deleted a PDP',
         'PdpController@publish' => 'Published a PDP',
+        'PdpController@close' => 'Closed a PDP',
+        'PdpController@reopen' => 'Reopened a PDP',
         'PdpController@import' => 'Imported a PDP',
         'PdpController@transfer' => 'Shared a copy of a PDP',
         'PdpController@assignCurator' => 'Assigned a mentor',

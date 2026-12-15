@@ -26,6 +26,9 @@ class Pdp extends Model
         'draft_owner_id',
         'draft_mentor_ids',
         'blocked_reason',
+        'closed_at',
+        'closed_by_id',
+        'close_summary',
     ];
 
     /** Description limit for new text (older, longer ones are kept until edited). */
@@ -38,12 +41,22 @@ class Pdp extends Model
         // Owner checks compare with === to the user's int id, whatever the DB driver returns
         'user_id' => 'integer',
         'draft_mentor_ids' => 'array',
+        'closed_at' => 'datetime',
     ];
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
+
+    /** Who closed it ("Close PDP"); null while open, or if that account is gone */
+    public function closedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'closed_by_id');
+    }
+
+    /** Most a closing summary may hold */
+    public const CLOSE_SUMMARY_MAX = 1000;
 
     public function skills(): HasMany
     {
