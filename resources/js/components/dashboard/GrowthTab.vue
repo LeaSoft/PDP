@@ -7,7 +7,7 @@ import { formatKyivDate } from '@/utils/date';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { Link } from '@inertiajs/vue3';
 import { CalendarDays, ChevronRight, Plus, Undo2 } from 'lucide-vue-next';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
 type Skill = {
     id: number;
@@ -55,6 +55,9 @@ const data = ref<{
 const failed = ref(false);
 const selectedId = ref<number | null>(null);
 const showDone = ref(false);
+// More than FOCUS_LIMIT open skills: the rest behind "Show N more skills"
+const FOCUS_LIMIT = 9;
+const showAllFocus = ref(false);
 
 async function load() {
     failed.value = false;
@@ -72,7 +75,10 @@ onMounted(load);
 const selected = computed(
     () => data.value?.pdps.find((p) => p.id === selectedId.value) ?? null,
 );
-watch(selectedId, () => (showDone.value = false));
+watch(selectedId, () => {
+    showDone.value = false;
+    showAllFocus.value = false;
+});
 
 const PRIORITY: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
 // Overdue, blocked and in progress first, then by priority
@@ -91,6 +97,23 @@ const focusSkills = computed(() =>
                 (PRIORITY[a.priority] ?? 3) - (PRIORITY[b.priority] ?? 3),
         ),
 );
+// One card over the limit is just shown: a button for it would take as much room
+const hiddenFocus = computed(() => {
+    const extra = focusSkills.value.length - FOCUS_LIMIT;
+    return extra > 1 ? extra : 0;
+});
+const visibleFocus = computed(() =>
+    showAllFocus.value || !hiddenFocus.value
+        ? focusSkills.value
+        : focusSkills.value.slice(0, FOCUS_LIMIT),
+);
+const focusGrid = ref<HTMLElement | null>(null);
+// "Show fewer" shrinks the grid above the button: bring the grid back into view
+function toggleFocus() {
+    showAllFocus.value = !showAllFocus.value;
+    if (!showAllFocus.value)
+        nextTick(() => focusGrid.value?.scrollIntoView({ block: 'nearest' }));
+}
 const doneSkills = computed(() =>
     (selected.value?.skills ?? []).filter((s) => s.status === 'Done'),
 );
@@ -274,11 +297,13 @@ const mentorsText = (list: string[]) => list.join(', ');
                     </div>
                     <div
                         v-if="focusSkills.length"
+                        id="growth-focus-skills"
+                        ref="focusGrid"
                         class="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
                         data-test="focus-skills"
                     >
                         <Link
-                            v-for="s in focusSkills"
+                            v-for="s in visibleFocus"
                             :key="s.id"
                             :href="`/pdps/${selected.id}`"
                             class="rounded-lg border border-l-4 p-3 hover:bg-muted/40"
@@ -344,11 +369,32 @@ const mentorsText = (list: string[]) => list.join(', ');
                                 : 'No skills in this PDP yet.'
                         }}
                     </p>
+                    <button
+                        v-if="hiddenFocus"
+                        type="button"
+                        class="mt-3 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                        :aria-expanded="showAllFocus"
+                        aria-controls="growth-focus-skills"
+                        data-test="focus-more"
+                        @click="toggleFocus"
+                    >
+                        <ChevronRight
+                            class="size-4 transition-transform"
+                            :class="showAllFocus ? 'rotate-90' : ''"
+                            aria-hidden="true"
+                        />
+                        {{
+                            showAllFocus
+                                ? 'Show fewer skills'
+                                : `Show ${hiddenFocus} more ${hiddenFocus === 1 ? 'skill' : 'skills'}`
+                        }}
+                    </button>
                     <div v-if="doneSkills.length" class="mt-3">
                         <button
                             type="button"
                             class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
                             :aria-expanded="showDone"
+                            aria-controls="growth-done-skills"
                             @click="showDone = !showDone"
                         >
                             <ChevronRight
@@ -362,6 +408,7 @@ const mentorsText = (list: string[]) => list.join(', ');
                         </button>
                         <ul
                             v-if="showDone"
+                            id="growth-done-skills"
                             class="mt-2 space-y-1 pl-5 text-sm text-muted-foreground"
                         >
                             <li v-for="s in doneSkills" :key="s.id">
