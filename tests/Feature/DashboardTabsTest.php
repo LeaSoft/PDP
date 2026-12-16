@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Pdp;
+use App\Models\PdpProgressFile;
 use App\Models\PdpSkill;
 use App\Models\PdpSkillCriterionProgress;
 use App\Models\User;
@@ -46,7 +47,8 @@ class DashboardTabsTest extends TestCase
 
     public function test_my_growth_has_the_pdps_skills_and_entries(): void
     {
-        $this->entry('pending');
+        $pending = $this->entry('pending');
+        PdpProgressFile::create(['progress_id' => $pending->id, 'user_id' => $this->owner->id, 'name' => 'plan.pdf', 'path' => 'x/plan.pdf', 'mime' => 'application/pdf', 'size' => 10]);
         $this->entry('rejected', 2, ['curator_comment' => 'Attach the plan', 'returned_by' => $this->mentor->id, 'returned_at' => now()]);
 
         $this->actingAs($this->owner)->getJson('/dashboard/growth.json')->assertOk()
@@ -61,7 +63,10 @@ class DashboardTabsTest extends TestCase
             ->assertJsonPath('entries.0.status', 'rejected')
             ->assertJsonPath('entries.0.comment', 'Attach the plan')
             ->assertJsonPath('entries.0.returned_by', 'Oleh Shevchuk')
-            ->assertJsonPath('entries.0.criterion', 'Three');
+            ->assertJsonPath('entries.0.criterion', 'Three')
+            ->assertJsonPath('entries.0.files', 0)
+            // The file count of each entry
+            ->assertJsonPath('entries.1.files', 1);
 
         // A mentor sees none of it as their own growth
         $this->actingAs($this->mentor)->getJson('/dashboard/growth.json')->assertOk()
