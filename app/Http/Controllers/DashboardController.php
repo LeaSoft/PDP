@@ -6,6 +6,7 @@ use App\Models\Pdp;
 use App\Models\PdpSkillCriterionProgress;
 use App\Services\PdpSkillService;
 use App\Services\ProfessionalLevelService;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
@@ -81,11 +82,14 @@ class DashboardController extends Controller
         $waiting = $mine->filter(fn ($e) => $active($e, 'pending'))->count();
         $mentorsByPdp = $pdps->mapWithKeys(fn (Pdp $p) => [$p->id => $p->curators->map(fn ($u) => $u->name ?: $u->email)->values()]);
 
-        $latest = $mine
-            // Returned ones on an open PDP first (they need you), then the newest
+        // Returned ones on an open PDP first (they need you), then the newest;
+        // attachments are counted only for the entries shown
+        $latest = (new EloquentCollection($mine
             ->sortBy(fn ($e) => $active($e, 'rejected') ? 0 : 1)
             ->take(self::MY_ENTRIES)
             ->values()
+            ->all()))
+            ->loadCount('files')
             ->map(function (PdpSkillCriterionProgress $e) use ($active, $mentorsByPdp) {
                 $items = $this->skills->parseCriteriaItems((string) ($e->skill?->criteria ?? ''));
 
@@ -105,6 +109,7 @@ class DashboardController extends Controller
                     'criterion_index' => (int) $e->criterion_index,
                     'criterion' => $items[(int) $e->criterion_index]['text'] ?? null,
                     'mentors' => $mentorsByPdp[(int) $e->skill?->pdp_id] ?? [],
+                    'files' => (int) $e->files_count,
                 ];
             });
 

@@ -10,6 +10,7 @@ import {
     CalendarDays,
     Check,
     ChevronRight,
+    Paperclip,
     Plus,
     Undo2,
 } from 'lucide-vue-next';
@@ -50,6 +51,8 @@ type Entry = {
     criterion_index: number;
     criterion: string | null;
     mentors: string[];
+    /** How many attachments (images included) the entry has: “N files” */
+    files: number;
 };
 
 const data = ref<{
@@ -648,6 +651,21 @@ const mentorsText = (list: string[]) => list.join(', ');
                                                 ? 'Mentor'
                                                 : 'Mentors'
                                         }}: {{ mentorsText(e.mentors) }}</span
+                                    >
+                                    <span
+                                        v-if="e.files"
+                                        class="text-muted-foreground"
+                                        data-test="growth-entry-files"
+                                    >
+                                        ·
+                                        <Paperclip
+                                            class="inline size-3 align-[-2px]"
+                                            aria-hidden="true"
+                                        />
+                                        {{ e.files }}
+                                        {{
+                                            e.files === 1 ? 'file' : 'files'
+                                        }}</span
                                     >
                                 </div>
                             </Link>
