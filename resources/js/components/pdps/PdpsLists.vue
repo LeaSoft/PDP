@@ -124,6 +124,18 @@ function resolveFirst() {
         !ownedPdps.value.length && props.sharedPdps.length ? 'mentees' : 'mine';
 }
 watch(() => props.loaded, resolveFirst);
+// /pdps?tab=mine#completed (the dashboard's "Completed PDPs · View"): once the
+// list is there, scroll to its Completed heading
+function scrollToCompleted() {
+    if (window.location.hash !== '#completed' || props.loaded === false) return;
+    nextTick(() =>
+        document
+            .getElementById('completed')
+            ?.scrollIntoView({ block: 'start' }),
+    );
+}
+onMounted(scrollToCompleted);
+watch(() => props.loaded, scrollToCompleted);
 // The address is not rewritten on load: old links (/pdps?tab=annex&pdp=…) are
 // redirected by the page, which reads them after this component mounts
 const tabEls = ref<Record<string, HTMLButtonElement | null>>({});
@@ -297,7 +309,8 @@ function statusBadge(status: string) {
                 <template v-for="(p, i) in ownedPdps" :key="p.id">
                     <h3
                         v-if="completedStarts(ownedPdps, i)"
-                        class="flex items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                        id="completed"
+                        class="flex scroll-mt-4 items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
                         data-test="pdp-completed-mine"
                     >
                         <Check class="size-3.5" aria-hidden="true" />
