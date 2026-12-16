@@ -15,6 +15,7 @@ use App\Http\Controllers\UserTourController;
 use App\Http\Controllers\UserLevelsController;
 use App\Http\Controllers\CuratorController;
 use App\Http\Controllers\AdminDeletedPdpsController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\AdminDashboardController;
 use Inertia\Inertia as InertiaFacade;
 use App\Http\Controllers\AdminEntriesController;
@@ -36,8 +37,12 @@ Route::get('dashboard', function (Request $request) {
     $user = $request->user();
 
     return Inertia::render('Dashboard', [
-        'hasOwnPdps' => Pdp::where('user_id', $user->id)->exists(),
-        'hasMenteePdps' => DB::table('pdp_curators')->where('user_id', $user->id)->exists(),
+        // Published and not deleted: a draft is not a plan yet, a deleted PDP is gone
+        'hasOwnPdps' => Pdp::where('user_id', $user->id)->published()->exists(),
+        'hasMenteePdps' => Pdp::whereHas('curators', fn ($q) => $q->where('users.id', $user->id))
+            ->where('user_id', '!=', $user->id)->published()->exists(),
+        // Drafts are kept for "Welcome" (someone with only drafts is not new)
+        'hasDrafts' => Pdp::where('user_id', $user->id)->where('is_draft', true)->exists(),
     ]);
 })->middleware(['auth', 'verified'])->name('dashboard');
 
@@ -134,6 +139,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard/pdps/{pdp}/summary.json', [PdpSkillController::class, 'summary']);
     // Dashboard: My PDPs snapshot overview
     Route::get('/dashboard/pdps/overview.json', [PdpController::class, 'overview']);
+    // Dashboard tabs: "My growth" and "My Mentees"
+    Route::get('/dashboard/growth.json', [DashboardController::class, 'growth']);
+    Route::get('/dashboard/mentees.json', [DashboardController::class, 'mentees']);
 
     // Curator: My Mentees
     Route::get('/curator/mentees.json', [CuratorController::class, 'mentees']);

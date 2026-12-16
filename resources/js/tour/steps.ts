@@ -9,13 +9,15 @@ export interface TourStep {
 
 export const TOUR_STEPS: TourStep[] = [
     {
-        url: '/dashboard',
+        // The dashboard tab holding it (ignored where that tab doesn't exist)
+        url: '/dashboard?tab=growth',
         target: 'level',
         title: 'Your professional level',
         text: 'A skill is closed when all its win criteria are done. Close enough skills in your PDPs to move to the next level.',
     },
     {
-        url: '/dashboard',
+        // The dashboard tab holding it (ignored where that tab doesn't exist)
+        url: '/dashboard?tab=growth',
         target: 'pdp-progress',
         title: 'PDP progress',
         text: 'Pick a PDP to see how many win criteria are closed and the status of each skill.',
@@ -23,7 +25,8 @@ export const TOUR_STEPS: TourStep[] = [
             'When you have a PDP, the dashboard shows its progress here: how many win criteria are closed and the status of each skill.',
     },
     {
-        url: '/dashboard',
+        // The dashboard tab holding it (ignored where that tab doesn't exist)
+        url: '/dashboard?tab=mentees',
         target: 'pending-approvals',
         title: 'Waiting for your approval',
         text: 'Your mentees’ progress entries that wait for you. Click an entry to open it in its PDP and approve it or leave a comment.',
