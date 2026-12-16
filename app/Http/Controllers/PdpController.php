@@ -718,9 +718,38 @@ class PdpController extends Controller
 
     public function destroy(Request $request, Pdp $pdp)
     {
-        // Only owner can delete the PDP (curators may still edit it)
-        abort_unless($pdp->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
-        $pdp->delete();
+        // Read again under a lock: a draft published meanwhile (new owner, no longer a
+        // draft) is not taken for a draft and erased
+        DB::transaction(function () use ($pdp, $request) {
+            $fresh = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
+            // Only owner can delete the PDP (curators may still edit it)
+            abort_unless($fresh->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
+            // A draft is only its creator's: it goes for good, no reason asked
+            if ($fresh->is_draft) {
+                $fresh->forceDelete();
+
+                return;
+            }
+            $data = $request->validate([
+                'reason' => ['required', 'string', 'in:'.implode(',', array_keys(Pdp::DELETE_REASONS))],
+                'comment' => ['nullable', 'string', 'max:'.Pdp::DELETE_COMMENT_MAX],
+            ], [
+                'reason.required' => 'Choose the reason',
+                'reason.in' => 'Choose the reason',
+                'comment.max' => 'Up to '.Pdp::DELETE_COMMENT_MAX.' characters',
+            ]);
+            $comment = trim((string) ($data['comment'] ?? ''));
+            if ($data['reason'] === 'other' && $comment === '') {
+                throw ValidationException::withMessages(['comment' => 'Describe the reason']);
+            }
+            // Hidden, not erased: skills, entries and files stay for a restore
+            $fresh->forceFill([
+                'deleted_by_id' => $request->user()->id,
+                'delete_reason' => $data['reason'],
+                'delete_comment' => $comment !== '' ? $comment : null,
+            ])->save();
+            $fresh->delete();
+        });
 
         return response()->noContent();
     }
@@ -1271,7 +1300,8 @@ class PdpController extends Controller
         }
 
         // Detach pdps from this template
-        Pdp::query()->where('template_id', $tpl->id)->update(['template_id' => null]);
+        // Deleted PDPs too: one restored later must not point to a removed template
+        Pdp::withTrashed()->where('template_id', $tpl->id)->update(['template_id' => null]);
 
         // Finally, delete the template
         $tpl->delete();

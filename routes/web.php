@@ -14,6 +14,7 @@ use App\Http\Controllers\UserProfessionalLevelController;
 use App\Http\Controllers\UserTourController;
 use App\Http\Controllers\UserLevelsController;
 use App\Http\Controllers\CuratorController;
+use App\Http\Controllers\AdminDeletedPdpsController;
 use App\Http\Controllers\AdminDashboardController;
 use Inertia\Inertia as InertiaFacade;
 use App\Http\Controllers\AdminEntriesController;
@@ -181,6 +182,9 @@ Route::prefix('admin')
         Route::get('/users', function () { return InertiaFacade::render('admin/AdminUsersList'); });
         Route::get('/pdps', function () { return InertiaFacade::render('admin/AdminPdpsList'); });
         Route::get('/logs', function () { return InertiaFacade::render('admin/AdminLogsList'); });
+        Route::get('/deleted', function () { return InertiaFacade::render('admin/AdminDeletedPdpsList'); });
+        Route::get('/deleted-pdps.json', [AdminDeletedPdpsController::class, 'index']);
+        Route::post('/deleted-pdps/{pdp}/restore.json', [AdminDeletedPdpsController::class, 'restore'])->whereNumber('pdp')->withTrashed();
         Route::get('/logs.json', [AdminActivityLogController::class, 'index']);
 
         // Drill-down API endpoints (JSON)

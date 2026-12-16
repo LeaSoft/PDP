@@ -3,6 +3,7 @@ import HelpTip from '@/components/common/HelpTip.vue';
 import AnnexTab, { type AnnexEntry } from '@/components/pdps/AnnexTab.vue';
 import ClosePdpModal from '@/components/pdps/ClosePdpModal.vue';
 import CriterionLinkChips from '@/components/pdps/CriterionLinkChips.vue';
+import DeletePdpModal from '@/components/pdps/DeletePdpModal.vue';
 import EntryFiles from '@/components/pdps/EntryFiles.vue';
 import FileDropzone from '@/components/pdps/FileDropzone.vue';
 import ManageTab from '@/components/pdps/ManageTab.vue';
@@ -1514,21 +1515,58 @@ async function savePdp() {
     }
 }
 
-// Delete from the PDP modal: busy state and an error message instead of a silent failure
-async function deletePdpFromModal(id: number) {
+// "Delete PDP" in Edit PDP → Danger zone (the owner only). A PDP asks for the
+// reason (DeletePdpModal); a draft, which only you see, just for a confirmation.
+const deleteOpen = ref(false);
+const deleteTarget = ref<{ id: number; title: string } | null>(null);
+const deleteOwnerName = ref('');
+const deleteOthers = ref<string[]>([]);
+const pdpModalCanDelete = computed(() =>
+    pdps.value.some((p) => p.id === editingPdpId.value),
+);
+async function requestDeletePdp(id: number) {
+    const p = pdps.value.find((x) => x.id === id);
+    if (!p || deletingPdp.value) return;
+    if (p.is_draft) {
+        const ok = await confirmDialog(
+            `“${p.title}” and its skills are deleted for good.`,
+            { title: 'Delete draft?', confirmLabel: 'Delete', danger: true },
+        );
+        if (ok) await deletePdpRequest(id, null);
+        return;
+    }
+    deleteTarget.value = { id: p.id, title: p.title };
+    deleteOwnerName.value = pdpModalOwner.value.name;
+    // The mentors the Edit PDP window loaded; if it couldn't, said in general
+    deleteOthers.value =
+        pdpMentorsState.value === 'ready'
+            ? mentorsOnOpen.map((m) => m.name || m.email)
+            : ['its mentors'];
+    deleteOpen.value = true;
+}
+
+async function deletePdpRequest(
+    id: number,
+    why: { reason: string; comment: string } | null,
+) {
     if (deletingPdp.value) return;
     deletingPdp.value = true;
     try {
-        await deletePdpById(id);
-    } catch {
-        notifyError('Couldn’t delete the PDP. Try again.');
+        await http(`/pdps/${id}.json`, {
+            method: 'DELETE',
+            body: why ? JSON.stringify(why) : undefined,
+        });
+    } catch (e: any) {
+        notifyError(
+            'Couldn’t delete the PDP: ' +
+                (jsonErrorMessage(e) || 'please try again'),
+        );
+        return;
     } finally {
         deletingPdp.value = false;
     }
-}
-
-async function deletePdpById(id: number) {
-    await http(`/pdps/${id}.json`, { method: 'DELETE' });
+    deleteOpen.value = false;
+    notifySuccess(why ? 'PDP deleted' : 'Draft deleted');
     if (editingPdpId.value === id) {
         showPdpModal.value = false;
         editingPdpId.value = null;
@@ -1539,16 +1577,6 @@ async function deletePdpById(id: number) {
     }
     if (selectedPdpId.value === id) selectedPdpId.value = null;
     await loadPdps();
-}
-
-async function deletePdp(id: number) {
-    const ok = await confirmDialog('Delete this PDP and all its skills?');
-    if (!ok) return;
-    try {
-        await deletePdpById(id);
-    } catch {
-        notifyError('Couldn’t delete the PDP. Try again.');
-    }
 }
 
 // Skills modal
@@ -2300,7 +2328,22 @@ async function refreshUnseen() {
                 :is-draft="pdpModalIsDraft"
                 :me="me ?? null"
                 :deleting="deletingPdp"
-                @confirm-delete="deletePdpFromModal"
+                :can-delete="pdpModalCanDelete"
+                @request-delete="requestDeletePdp"
+            />
+            <DeletePdpModal
+                v-model:open="deleteOpen"
+                :pdp="deleteTarget"
+                :owner-name="deleteOwnerName"
+                :others="deleteOthers"
+                :deleting="deletingPdp"
+                @delete="
+                    (v) =>
+                        deletePdpRequest(v.id, {
+                            reason: v.reason,
+                            comment: v.comment,
+                        })
+                "
             />
 
             <!-- Skill Modal -->

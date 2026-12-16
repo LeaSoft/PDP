@@ -234,7 +234,11 @@ class ProgressFilesTest extends TestCase
         ]);
         $this->upload($this->owner, UploadedFile::fake()->create('three.pdf', 1), $entry);
         [$three] = $paths();
-        $this->actingAs($this->owner)->deleteJson("/pdps/{$this->pdp->id}.json")->assertNoContent();
+        // "Delete PDP" only hides it (an admin can restore it): the files stay
+        $this->actingAs($this->owner)->deleteJson("/pdps/{$this->pdp->id}.json", ['reason' => 'duplicate'])->assertNoContent();
+        Storage::disk('local')->assertExists($three);
+        // Erased for good (e.g. with its owner's account), they leave the disk
+        \App\Models\Pdp::withTrashed()->findOrFail($this->pdp->id)->forceDelete();
         Storage::disk('local')->assertMissing($three);
         $this->assertSame(0, PdpProgressFile::count());
     }

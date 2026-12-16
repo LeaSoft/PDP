@@ -49,7 +49,7 @@ class SecurityHardeningTest extends TestCase
 
         $this->actingAs($owner)->postJson("/pdps/{$pdp->id}/assign-curator.json", ['email' => $other->email])->assertOk();
         $this->actingAs($owner)->postJson("/pdps/{$pdp->id}/transfer.json", ['user_id' => $other->id])->assertSuccessful();
-        $this->actingAs($owner)->deleteJson("/pdps/{$pdp->id}.json")->assertNoContent();
+        $this->actingAs($owner)->deleteJson("/pdps/{$pdp->id}.json", ['reason' => 'duplicate'])->assertNoContent();
     }
 
     public function test_two_factor_secrets_are_not_serialized(): void

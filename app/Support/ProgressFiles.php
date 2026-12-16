@@ -57,6 +57,10 @@ class ProgressFiles
     {
         $pending = new \WeakMap;
         $modelClass::deleting(function ($model) use ($by, $pending) {
+            // A soft delete (a PDP can be restored) keeps its files
+            if (method_exists($model, 'isForceDeleting') && ! $model->isForceDeleting()) {
+                return;
+            }
             $pending[$model] = self::paths($by, $model->getKey());
         });
         $modelClass::deleted(function ($model) use ($pending) {

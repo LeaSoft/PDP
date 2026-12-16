@@ -42,6 +42,7 @@ class AdminEntriesController extends Controller
             ])
             ->join('pdp_skills as s', 's.id', '=', 'p.pdp_skill_id')
             ->join('pdps as d', 'd.id', '=', 's.pdp_id')
+            ->whereNull('d.deleted_at')
             ->leftJoin('users as u', 'u.id', '=', 'p.user_id')
             // pick any assigned curator (first by id)
             ->leftJoin(DB::raw('(

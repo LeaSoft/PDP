@@ -38,7 +38,7 @@ class AdminCuratorsController extends Controller
                 DB::raw('COALESCE(AVG(CASE WHEN p.approved = 1 THEN TIMESTAMPDIFF(DAY, p.created_at, p.updated_at) END), 0) as avg_approval_time_days'),
             ])
             ->join('pdp_curators as c', 'c.user_id', '=', 'u.id')
-            ->join('pdps as d', 'd.id', '=', 'c.pdp_id')
+            ->join('pdps as d', fn ($j) => $j->on('d.id', '=', 'c.pdp_id')->whereNull('d.deleted_at'))
             ->leftJoin('pdp_skills as s', 's.pdp_id', '=', 'd.id')
             ->leftJoin('pdp_skill_criterion_progress as p', 'p.pdp_skill_id', '=', 's.id')
             ->groupBy('u.id', 'u.name');

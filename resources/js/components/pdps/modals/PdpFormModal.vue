@@ -37,6 +37,8 @@ const props = defineProps<{
     mentorsState: 'loading' | 'ready' | 'error';
     /** Delete request is running. */
     deleting?: boolean;
+    /** Only the owner deletes a PDP (the server refuses others): the Danger zone is theirs */
+    canDelete?: boolean;
     searchUsers: (q: string) => Promise<PickedUser[]>;
     /** Editing a draft: "PDP for" is chosen here and mentors may stay empty. */
     isDraft?: boolean;
@@ -46,7 +48,8 @@ const props = defineProps<{
 const emit = defineEmits<{
     (e: 'update:open', v: boolean): void;
     (e: 'save', v: Pdp): void;
-    (e: 'confirm-delete', id: number): void;
+    /** "Delete PDP": the page asks for the reason (a draft: just a confirmation) */
+    (e: 'request-delete', id: number): void;
 }>();
 
 const localForm = reactive<Pdp>({
@@ -88,7 +91,6 @@ const draftOwnerIsMe = computed(
     () => !!localForm.draft_owner && localForm.draft_owner.id === props.me?.id,
 );
 
-const confirmingDelete = ref(false);
 const submitted = ref(false);
 // The ETA is sent only if the user changed it: an untouched one keeps its stored text
 const etaTouched = ref(false);
@@ -210,8 +212,6 @@ watch(
             etaTouched.value = false;
             submitted.value = false;
             guard.markClean();
-        } else {
-            confirmingDelete.value = false;
         }
     },
 );
@@ -257,8 +257,7 @@ function save() {
 }
 function doDelete() {
     if (!props.editingId || busy.value) return;
-    confirmingDelete.value = false;
-    emit('confirm-delete', props.editingId);
+    emit('request-delete', props.editingId);
 }
 </script>
 
@@ -617,7 +616,7 @@ function doDelete() {
                 </div>
 
                 <section
-                    v-if="props.editingId"
+                    v-if="props.editingId && props.canDelete"
                     class="mt-5 rounded-lg border border-red-600 bg-red-50 p-4 dark:border-red-500/70 dark:bg-red-950/40"
                     aria-labelledby="pdp-danger-title"
                 >
@@ -628,49 +627,31 @@ function doDelete() {
                         Danger zone
                     </h3>
                     <p class="mt-1 text-sm text-foreground/80">
-                        Deleting the PDP removes its skills and progress
-                        entries.
+                        <template v-if="isDraft"
+                            >The draft and its skills are deleted for
+                            good.</template
+                        ><template v-else
+                            >The PDP is removed for you and its mentors. Admins
+                            can restore it.</template
+                        >
                     </p>
                     <div class="mt-3 flex flex-wrap items-center gap-2">
                         <button
-                            v-if="!confirmingDelete"
                             type="button"
                             class="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
                             :disabled="busy"
-                            @click="confirmingDelete = true"
+                            :aria-busy="!!props.deleting"
+                            data-test="pdp-delete"
+                            @click="doDelete"
                         >
-                            <Trash2 class="size-4" aria-hidden="true" />
-                            Delete PDP
+                            <SavingLabel
+                                :saving="!!props.deleting"
+                                busy-text="Deleting…"
+                            >
+                                <Trash2 class="size-4" aria-hidden="true" />
+                                {{ isDraft ? 'Delete draft' : 'Delete PDP' }}
+                            </SavingLabel>
                         </button>
-                        <template v-else>
-                            <span
-                                class="text-sm font-medium text-red-700 dark:text-red-400"
-                                >Delete this PDP for good?</span
-                            >
-                            <button
-                                type="button"
-                                class="rounded-md border bg-background px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-60"
-                                :disabled="busy"
-                                @click="confirmingDelete = false"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="button"
-                                class="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
-                                :disabled="busy"
-                                :aria-busy="!!props.deleting"
-                                @click="doDelete"
-                            >
-                                <SavingLabel
-                                    :saving="!!props.deleting"
-                                    busy-text="Deleting…"
-                                >
-                                    <Trash2 class="size-4" aria-hidden="true" />
-                                    Yes, delete
-                                </SavingLabel>
-                            </button>
-                        </template>
                     </div>
                 </section>
             </div>
