@@ -46,6 +46,20 @@ const levelSpan = computed(() => {
     );
     return { span, done, percent: Math.round((100 * done) / span) };
 });
+// No levels configured: the server says "Unranked, at max"; that isn't a top level
+const hasLevels = computed(() => !!level.value?.levels?.length);
+const reachedTop = computed(() => !!level.value?.at_max && hasLevels.value);
+const plural = (n: number) => `${n} ${n === 1 ? 'skill' : 'skills'}`;
+// The "?" next to the strip (a tap opens it too): what closes a skill and how many move you up
+const helpText = computed(() => {
+    const base = 'A skill is closed when all its win criteria are done.';
+    const span = levelSpan.value;
+    const left = level.value?.remaining_to_next;
+    if (span && nextTitle.value)
+        return `${base} When you close ${plural(span.span)} in all your PDPs${left ? ` (${left} more)` : ''}, you can move to ${nextTitle.value}. Skills of drafts and deleted PDPs don’t count.`;
+    if (reachedTop.value) return `${base} You’ve reached the highest level.`;
+    return `${base} Close skills in your PDPs to grow your level. Skills of drafts and deleted PDPs don’t count.`;
+});
 </script>
 
 <template>
@@ -95,14 +109,11 @@ const levelSpan = computed(() => {
             </div>
         </div>
         <p
-            v-else-if="level?.at_max"
+            v-else-if="reachedTop"
             class="flex-1 text-sm text-green-700 dark:text-green-400"
         >
             You’ve reached the highest level
         </p>
-        <HelpTip
-            text="Your level grows with the skills you close (status Done) in your PDPs."
-            align="right"
-        />
+        <HelpTip :text="helpText" align="right" data-test="level-help" />
     </div>
 </template>

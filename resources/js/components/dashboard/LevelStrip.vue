@@ -77,7 +77,10 @@ onBeforeUnmount(() => {
             <template v-if="!level.at_max"
                 >Create a PDP to start growing to {{ nextTitle }}.</template
             >
-            <template v-else>You’ve reached the highest level</template>
+            <template v-else-if="level.levels?.length"
+                >You’ve reached the highest level</template
+            >
+            <template v-else>Create a PDP to start growing.</template>
         </p>
         <div v-else class="flex-1"></div>
 
@@ -88,7 +91,10 @@ onBeforeUnmount(() => {
                     Add PDP
                 </Link>
             </Button>
-            <TooltipProvider v-if="level && !level.at_max" :delay-duration="0">
+            <TooltipProvider
+                v-if="level && !level.at_max && nextTitle"
+                :delay-duration="0"
+            >
                 <Tooltip>
                     <TooltipTrigger as-child>
                         <button
@@ -101,8 +107,10 @@ onBeforeUnmount(() => {
                     </TooltipTrigger>
                     <TooltipContent class="max-w-[240px]">
                         A skill is closed when all its win criteria are done.
-                        When you close {{ level.remaining_to_next }} skills in
-                        all your PDPs, you can move to {{ nextTitle }}.
+                        When you close {{ level.remaining_to_next }}
+                        {{ level.remaining_to_next === 1 ? 'skill' : 'skills' }}
+                        in all your PDPs, you can move to {{ nextTitle }}.
+                        Skills of drafts and deleted PDPs don’t count.
                     </TooltipContent>
                 </Tooltip>
             </TooltipProvider>
