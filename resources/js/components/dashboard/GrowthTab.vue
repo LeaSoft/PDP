@@ -6,7 +6,13 @@ import { fetchJson } from '@/lib/csrf';
 import { formatKyivDate } from '@/utils/date';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { Link } from '@inertiajs/vue3';
-import { CalendarDays, ChevronRight, Plus, Undo2 } from 'lucide-vue-next';
+import {
+    CalendarDays,
+    Check,
+    ChevronRight,
+    Plus,
+    Undo2,
+} from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
 type Skill = {
@@ -79,6 +85,14 @@ watch(selectedId, () => {
     showDone.value = false;
     showAllFocus.value = false;
 });
+
+// "My PDPs" lists the open ones; closed (Done) PDPs are counted under "Completed PDPs"
+const activePdps = computed(() =>
+    (data.value?.pdps ?? []).filter((p) => p.status !== 'Done'),
+);
+const completedCount = computed(
+    () => (data.value?.pdps.length ?? 0) - activePdps.value.length,
+);
 
 const PRIORITY: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
 // Overdue, blocked and in progress first, then by priority
@@ -212,7 +226,8 @@ const mentorsText = (list: string[]) => list.join(', ');
                                 :key="p.id"
                                 :value="p.id"
                             >
-                                {{ p.title }}
+                                {{ p.title
+                                }}{{ p.status === 'Done' ? ' · closed' : '' }}
                             </option>
                         </select>
                         <Link
@@ -436,7 +451,7 @@ const mentorsText = (list: string[]) => list.join(', ');
                             My PDPs
                             <span
                                 class="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                                >{{ data.pdps.length }}</span
+                                >{{ activePdps.length }}</span
                             >
                         </h3>
                         <Link
@@ -447,7 +462,7 @@ const mentorsText = (list: string[]) => list.join(', ');
                     </div>
                     <ul class="divide-y">
                         <li
-                            v-for="p in data.pdps"
+                            v-for="p in activePdps"
                             :key="p.id"
                             class="py-3"
                             data-test="growth-pdp"
@@ -464,7 +479,7 @@ const mentorsText = (list: string[]) => list.join(', ');
                                 >
                             </div>
                             <div class="mt-0.5 text-xs text-muted-foreground">
-                                {{ p.status === 'Done' ? 'Closed' : p.status
+                                {{ p.status
                                 }}<template v-if="p.eta">
                                     · ETA {{ formatEta(p.eta) }}</template
                                 >
@@ -503,6 +518,31 @@ const mentorsText = (list: string[]) => list.join(', ');
                             </div>
                         </li>
                     </ul>
+                    <p
+                        v-if="!activePdps.length"
+                        class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm text-muted-foreground"
+                    >
+                        No active PDPs.
+                        <Link
+                            href="/pdps/new"
+                            class="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 font-medium text-foreground hover:bg-muted"
+                        >
+                            <Plus class="size-4" aria-hidden="true" /> Add PDP
+                        </Link>
+                    </p>
+                    <p
+                        v-if="completedCount"
+                        class="mt-2 flex items-center gap-1.5 border-t pt-3 text-sm text-muted-foreground"
+                        data-test="growth-completed"
+                    >
+                        <Check class="size-4" aria-hidden="true" />
+                        Completed PDPs: {{ completedCount }} ·
+                        <Link
+                            href="/pdps?tab=mine#completed"
+                            class="font-medium text-primary hover:underline"
+                            >View</Link
+                        >
+                    </p>
                 </section>
 
                 <!-- My progress entries -->
