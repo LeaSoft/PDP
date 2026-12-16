@@ -29,6 +29,7 @@ class CuratorController extends Controller
             ->join('pdps', 'pdps.user_id', '=', 'users.id')
             ->join('pdp_curators', 'pdp_curators.pdp_id', '=', 'pdps.id')
             ->where('pdp_curators.user_id', '=', $curatorId)
+            ->whereNull('pdps.deleted_at')
             ->distinct()
             ->orderBy('users.name')
             ->get();
@@ -44,6 +45,7 @@ class CuratorController extends Controller
                       ->where('pdp_curators.user_id', '=', $curatorId);
                 })
                 ->where('pdps.user_id', '=', $mentee->user_id)
+                ->whereNull('pdps.deleted_at')
                 ->where('pdp_skill_criterion_progress.status', '=', 'pending')
                 ->count();
 
@@ -71,6 +73,7 @@ class CuratorController extends Controller
             ->join('pdp_curators', 'pdp_curators.pdp_id', '=', 'pdps.id')
             ->where('pdps.user_id', '=', $menteeId)
             ->where('pdp_curators.user_id', '=', $curatorId)
+            ->whereNull('pdps.deleted_at')
             ->exists();
 
         abort_unless($hasAccess, Response::HTTP_FORBIDDEN);
@@ -99,6 +102,7 @@ class CuratorController extends Controller
             ->where('pdp_skill_criterion_progress.status', '=', 'pending')
             // Same rules as the PDP list marks: not on closed PDPs, not for removed criteria
             ->where('pdps.status', '!=', 'Done')
+            ->whereNull('pdps.deleted_at')
             ->get(['pdp_skill_criterion_progress.criterion_index', 'pdp_skills.id as skill_id', 'pdp_skills.criteria'])
             ->filter(function ($row) use (&$counts) {
                 $counts[$row->skill_id] ??= count($this->service->parseCriteriaItems((string) $row->criteria));

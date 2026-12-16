@@ -34,6 +34,7 @@ class AdminPdpsController extends Controller
             ->join('users as uo', 'uo.id', '=', 'd.user_id')
             // Drafts are private to their creator
             ->where('d.is_draft', false)
+            ->whereNull('d.deleted_at')
             // first curator per PDP
             ->leftJoin(DB::raw('(
                 SELECT pc.pdp_id, MIN(pc.user_id) as curator_id

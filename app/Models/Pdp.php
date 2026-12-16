@@ -7,11 +7,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 
 class Pdp extends Model
 {
     use HasFactory;
+    // "Delete PDP" hides it (with who, why); admins restore it from Admin panel → Deleted
+    use SoftDeletes;
 
     protected $fillable = [
         'user_id',
@@ -29,7 +32,21 @@ class Pdp extends Model
         'closed_at',
         'closed_by_id',
         'close_summary',
+        'deleted_by_id',
+        'delete_reason',
+        'delete_comment',
     ];
+
+    /** Why a PDP was deleted ("Delete PDP"); other needs a comment */
+    public const DELETE_REASONS = [
+        'wrong_person' => 'Assigned to the wrong person',
+        'wrong_plan' => 'Wrong plan or template',
+        'duplicate' => 'Duplicate PDP',
+        'left_company' => 'The person left the company',
+        'other' => 'Other',
+    ];
+
+    public const DELETE_COMMENT_MAX = 500;
 
     /** Description limit for new text (older, longer ones are kept until edited). */
     public const DESCRIPTION_MAX = 2000;
@@ -42,11 +59,18 @@ class Pdp extends Model
         'user_id' => 'integer',
         'draft_mentor_ids' => 'array',
         'closed_at' => 'datetime',
+        'deleted_at' => 'datetime',
     ];
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Who deleted it ("Delete PDP"); null if not deleted or that account is gone */
+    public function deletedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by_id');
     }
 
     /** Who closed it ("Close PDP"); null while open, or if that account is gone */

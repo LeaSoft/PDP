@@ -95,8 +95,9 @@ class PdpTemplateSyncService
 
         // Process all PDPs linked to this template OR containing at least one skill from this template by key
         // Skip finalized PDPs later per-item
-        $pdps = Pdp::query()
-            ->where('template_id', $template->id)
+        // Deleted PDPs too: a restored one comes back with the template's changes
+        $pdps = Pdp::withTrashed()
+            ->where(fn ($q) => $q->where('template_id', $template->id)
             ->orWhereHas('skills', function ($q) use ($templateKeys) {
                 if (!empty($templateKeys)) {
                     $q->whereIn('template_skill_key', $templateKeys);
@@ -104,7 +105,7 @@ class PdpTemplateSyncService
                     // If template has no skills, there is nothing to sync for unrelated PDPs
                     $q->whereRaw('1 = 0');
                 }
-            })
+            }))
             ->get();
         foreach ($pdps as $pdp) {
             if ($pdp->isFinalized()) continue;

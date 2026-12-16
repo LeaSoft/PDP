@@ -19,6 +19,7 @@ class ProfessionalLevelService
             ->where('pdps.user_id', $user->id)
             // A draft belongs to its creator only until publishing (it may be for someone else)
             ->where('pdps.is_draft', false)
+            ->whereNull('pdps.deleted_at')
             ->where('pdp_skills.status', 'Done')
             ->count();
 
@@ -147,6 +148,7 @@ class ProfessionalLevelService
             ->join('pdps', 'pdps.id', '=', 'pdp_skills.pdp_id')
             ->whereIn('pdps.user_id', $users->pluck('id')->all())
             ->where('pdps.is_draft', false)
+            ->whereNull('pdps.deleted_at')
             ->where('pdp_skills.status', 'Done')
             ->groupBy('pdps.user_id')
             ->selectRaw('pdps.user_id as uid, COUNT(*) as n')

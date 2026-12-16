@@ -193,7 +193,7 @@ HTML;
     {
         $entry = $file->progress;
         $skill = $entry->skill;
-        $this->authorizeOwnerChange($request, $skill->pdp, $skill, (int) $entry->criterion_index, $entry);
+        $this->authorizeOwnerChange($request, $this->pdpOf($file), $skill, (int) $entry->criterion_index, $entry);
         DB::transaction(function () use ($request, $file, $entry) {
             $locked = PdpSkillCriterionProgress::query()->whereKey($entry->id)->lockForUpdate()->first();
             if (! $request->boolean('hold')) {
@@ -257,7 +257,11 @@ HTML;
 
     private function pdpOf(PdpProgressFile $file): Pdp
     {
-        return $file->progress->skill->pdp;
+        // A deleted PDP (soft deleted) is gone for everyone but admins: no file of it is served
+        $pdp = $file->progress?->skill?->pdp;
+        abort_unless($pdp, Response::HTTP_NOT_FOUND);
+
+        return $pdp;
     }
 
     /** The name as shown and downloaded: no path, no control characters. */

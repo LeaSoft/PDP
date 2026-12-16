@@ -38,13 +38,16 @@ class AdminUsersController extends Controller
                 'u.super_admin',
                 'u.is_moderator',
                 DB::raw('(CASE WHEN u.google_id IS NULL THEN 0 ELSE 1 END) as google_linked'),
-                DB::raw('(SELECT MAX(p.created_at) FROM pdp_skill_criterion_progress p WHERE p.user_id = u.id) as last_activity_at'),
-                DB::raw('(SELECT COUNT(*) FROM pdps d WHERE d.user_id = u.id AND d.is_draft = 0) as pdp_count'),
+                DB::raw('(SELECT MAX(p.created_at) FROM pdp_skill_criterion_progress p JOIN pdp_skills s ON s.id = p.pdp_skill_id JOIN pdps d ON d.id = s.pdp_id WHERE p.user_id = u.id AND d.deleted_at IS NULL) as last_activity_at'),
+                DB::raw('(SELECT COUNT(*) FROM pdps d WHERE d.user_id = u.id AND d.is_draft = 0 AND d.deleted_at IS NULL) as pdp_count'),
             ]);
 
         if ($activeLastDays > 0) {
             $base->whereExists(function ($q) use ($activeLastDays) {
                 $q->from('pdp_skill_criterion_progress as p')
+                    ->join('pdp_skills as s', 's.id', '=', 'p.pdp_skill_id')
+                    ->join('pdps as d', 'd.id', '=', 's.pdp_id')
+                    ->whereNull('d.deleted_at')
                     ->whereColumn('p.user_id', 'u.id')
                     ->where('p.created_at', '>=', now()->subDays($activeLastDays));
             });

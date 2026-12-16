@@ -18,28 +18,38 @@ class AdminDashboardController extends Controller
 
         // Users
         $totalUsers = DB::table('users')->count();
-        $activeUsersLast7 = DB::table('pdp_skill_criterion_progress')
-            ->where('created_at', '>=', $days7Ago)
-            ->distinct('user_id')
-            ->count('user_id');
+        $activeUsersLast7 = DB::table('pdp_skill_criterion_progress as p')
+            ->join('pdp_skills as s', 's.id', '=', 'p.pdp_skill_id')
+            ->join('pdps as d', 'd.id', '=', 's.pdp_id')
+            ->whereNull('d.deleted_at')
+            ->where('p.created_at', '>=', $days7Ago)
+            ->distinct('p.user_id')
+            ->count('p.user_id');
 
         // PDPs
-        $totalPdps = DB::table('pdps')->where('is_draft', false)->count();
+        // Deleted PDPs (Admin panel → Deleted) are not counted anywhere here
+        $totalPdps = DB::table('pdps')->where('is_draft', false)->whereNull('deleted_at')->count();
         // Consider PDP "active" when not finalized (status != 'Done')
-        $activePdps = DB::table('pdps')->where('is_draft', false)->where('status', '!=', 'Done')->count();
+        $activePdps = DB::table('pdps')->where('is_draft', false)->whereNull('deleted_at')->where('status', '!=', 'Done')->count();
 
         // Entries (progress entries)
-        $totalPendingEntries = DB::table('pdp_skill_criterion_progress')
-            ->where('status', '=', 'pending')
-            ->count();
+        $pendingOnLivePdps = fn () => DB::table('pdp_skill_criterion_progress as p')
+            ->join('pdp_skills as s', 's.id', '=', 'p.pdp_skill_id')
+            ->join('pdps as d', 'd.id', '=', 's.pdp_id')
+            ->whereNull('d.deleted_at')
+            ->where('p.status', '=', 'pending');
+        $totalPendingEntries = $pendingOnLivePdps()->count();
 
-        $pendingEntriesOver7Days = DB::table('pdp_skill_criterion_progress')
-            ->where('status', '=', 'pending')
-            ->where('created_at', '<', $days7Ago)
+        $pendingEntriesOver7Days = $pendingOnLivePdps()
+            ->where('p.created_at', '<', $days7Ago)
             ->count();
 
         // Curators
-        $totalCurators = DB::table('pdp_curators')->distinct('user_id')->count('user_id');
+        $totalCurators = DB::table('pdp_curators as c')
+            ->join('pdps as d', 'd.id', '=', 'c.pdp_id')
+            ->whereNull('d.deleted_at')
+            ->distinct('c.user_id')
+            ->count('c.user_id');
 
         $threshold = (int) (env('ADMIN_OVERLOADED_THRESHOLD', 20));
         // Important: when using groupBy() + count() Laravel wraps the query as a subselect "select * from (...) as temp"
@@ -49,6 +59,7 @@ class AdminDashboardController extends Controller
             ->join('pdp_skills as s', 's.id', '=', 'p.pdp_skill_id')
             ->join('pdps as d', 'd.id', '=', 's.pdp_id')
             ->join('pdp_curators as c', 'c.pdp_id', '=', 'd.id')
+            ->whereNull('d.deleted_at')
             ->where('p.status', '=', 'pending')
             ->select('c.user_id')
             ->groupBy('c.user_id')

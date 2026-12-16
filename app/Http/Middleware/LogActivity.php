@@ -40,6 +40,7 @@ class LogActivity
         'PdpController@store' => 'Created a PDP',
         'PdpController@update' => 'Edited a PDP',
         'PdpController@destroy' => 'Deleted a PDP',
+        'AdminDeletedPdpsController@restore' => 'Restored a deleted PDP',
         'PdpController@publish' => 'Published a PDP',
         'PdpController@close' => 'Closed a PDP',
         'PdpController@reopen' => 'Reopened a PDP',
@@ -147,6 +148,10 @@ class LogActivity
         }
         if ($action === 'PdpController@update' && $request->filled('status')) {
             $parts[] = 'status → '.$request->string('status');
+        }
+        if ($action === 'PdpController@destroy' && $request->filled('reason')) {
+            $parts[] = 'reason “'.(Pdp::DELETE_REASONS[(string) $request->string('reason')] ?? $request->string('reason')).'”'
+                .($request->filled('comment') ? ': '.Str::limit((string) $request->string('comment'), 80) : '');
         }
         if ($action === 'PdpSkillController@commentProgress' && $request->filled('comment')) {
             $parts[] = 'reason “'.Str::limit((string) $request->string('comment'), 80).'”';
