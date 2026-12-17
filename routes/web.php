@@ -98,6 +98,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/pdps/templates/{key}/assign.json', [PdpController::class, 'assignTemplate']);
     // Assign template skills into an existing PDP (compose PDP from skill templates)
     Route::post('/pdps/{pdp}/templates/{key}/assign.json', [PdpController::class, 'assignTemplateToPdp']);
+    // "Add to My PDP": your active PDPs and the template's skills each already has
+    Route::get('/pdps/templates/{key}/targets.json', [PdpController::class, 'templateTargets']);
     // Manual sync trigger for templates (owner only)
     Route::post('/pdps/templates/{key}/sync.json', [PdpController::class, 'syncTemplate']);
     Route::post('/pdps.json', [PdpController::class, 'store']);

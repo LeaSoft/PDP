@@ -1047,6 +1047,51 @@ class PdpController extends Controller
     }
 
     /**
+     * GET /pdps/templates/{key}/targets.json — "Add to My PDP": the template's skills
+     * and your active PDPs (published, not closed), each with the template's skills
+     * it already has (they are not added again).
+     */
+    public function templateTargets(Request $request, string $key)
+    {
+        abort_unless(Str::startsWith($key, 'db-'), Response::HTTP_NOT_FOUND);
+        $record = PdpTemplate::query()->where('published', true)->find((int) Str::after($key, 'db-'));
+        abort_unless($record, Response::HTTP_NOT_FOUND);
+        $template = $this->templateView($record);
+
+        $pdps = Pdp::query()
+            ->where('user_id', $request->user()->id)
+            ->published()
+            ->where('status', '!=', 'Done')
+            ->withCount('skills')
+            ->orderByDesc('created_at')
+            ->get(['id', 'title', 'status']);
+        $keys = array_column($template['skills'], 'key');
+        $present = $pdps->isEmpty() || ! $keys ? collect() : PdpSkill::query()
+            ->whereIn('pdp_id', $pdps->pluck('id'))
+            ->whereIn('template_skill_key', $keys)
+            ->get(['pdp_id', 'template_skill_key'])
+            ->groupBy('pdp_id');
+
+        return response()->json([
+            'template' => [
+                'key' => $template['key'],
+                'title' => $template['title'],
+                'skills' => array_map(fn ($s) => [
+                    'key' => $s['key'],
+                    'skill' => $s['skill'],
+                    'description' => $s['description'],
+                ], $template['skills']),
+            ],
+            'pdps' => $pdps->map(fn (Pdp $p) => [
+                'id' => (int) $p->id,
+                'title' => (string) $p->title,
+                'skills_count' => (int) $p->skills_count,
+                'present' => $present->get($p->id, collect())->pluck('template_skill_key')->unique()->values(),
+            ])->values(),
+        ]);
+    }
+
+    /**
      * Assign a published template's skills into an existing PDP (compose PDP from skill templates).
      * - Allowed for PDP owner or curators.
      * - PDP must not be finalized (status = Done).
@@ -1076,37 +1121,47 @@ class PdpController extends Controller
         $tpl = (array) $record->data;
         $skills = (array) ($tpl['skills'] ?? []);
 
-        // Index existing PDP skills by template_skill_key to avoid duplicates
-        $existingKeys = $pdp->skills()->whereNotNull('template_skill_key')->pluck('template_skill_key')->all();
-        $existingKeys = array_flip($existingKeys); // faster lookup
+        // Under the PDP's lock: a closed PDP is refused, and two quick requests
+        // can't both add the same skills
+        $added = DB::transaction(function () use ($pdp, $skills, $onlyKeys) {
+            $pdp->lockOpen();
+            // Index existing PDP skills by template_skill_key to avoid duplicates
+            $existingKeys = $pdp->skills()->whereNotNull('template_skill_key')->pluck('template_skill_key')->all();
+            $existingKeys = array_flip($existingKeys); // faster lookup
 
-        $added = [];
-        $maxOrder = (int) ($pdp->skills()->max('order_column') ?? -1);
+            $added = [];
+            $maxOrder = (int) ($pdp->skills()->max('order_column') ?? -1);
 
-        foreach ($skills as $idx => $s) {
-            $templateKey = (string) ($s['key'] ?? ('idx-'.$idx));
-            if ($onlyKeys !== null && ! isset($onlyKeys[$templateKey])) {
-                continue; // skip not selected
+            foreach ($skills as $idx => $s) {
+                $templateKey = (string) ($s['key'] ?? ('idx-'.$idx));
+                if ($onlyKeys !== null && ! isset($onlyKeys[$templateKey])) {
+                    continue; // skip not selected
+                }
+                if (isset($existingKeys[$templateKey])) {
+                    continue; // skip duplicates
+                }
+                $maxOrder++;
+                $created = PdpSkill::create([
+                    'pdp_id' => $pdp->id,
+                    'skill' => (string) $s['skill'],
+                    'description' => $s['description'] ?? null,
+                    'why' => $s['why'] ?? null,
+                    'criteria' => $s['criteria'] ?? null,
+                    'priority' => (string) ($s['priority'] ?? 'Medium'),
+                    'eta' => $s['eta'] ?? null,
+                    ...BlockedStatus::normalize($s['status'] ?? null),
+                    // Added to an existing PDP: after its skills, in the template's order
+                    'order_column' => $maxOrder,
+                    'template_skill_key' => $templateKey,
+                    'is_manual_override' => false,
+                ]);
+                $added[] = $created->id;
+                // A key listed twice in the template is added once
+                $existingKeys[$templateKey] = true;
             }
-            if (isset($existingKeys[$templateKey])) {
-                continue; // skip duplicates
-            }
-            $maxOrder++;
-            $created = PdpSkill::create([
-                'pdp_id' => $pdp->id,
-                'skill' => (string) $s['skill'],
-                'description' => $s['description'] ?? null,
-                'why' => $s['why'] ?? null,
-                'criteria' => $s['criteria'] ?? null,
-                'priority' => (string) ($s['priority'] ?? 'Medium'),
-                'eta' => $s['eta'] ?? null,
-                ...BlockedStatus::normalize($s['status'] ?? null),
-                'order_column' => $s['order_column'] ?? $maxOrder,
-                'template_skill_key' => $templateKey,
-                'is_manual_override' => false,
-            ]);
-            $added[] = $created->id;
-        }
+
+            return $added;
+        });
 
         return response()->json([
             'pdp_id' => $pdp->id,
