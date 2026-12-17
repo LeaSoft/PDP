@@ -385,9 +385,24 @@ async function loadTemplates() {
             }),
         );
         templatesState.value = 'ready';
+        prefillTemplate();
     } catch {
         templatesState.value = 'error';
     }
+}
+
+// "Add to My PDP" with no active PDP opens /pdps/new?template=<key>: that template
+// is picked, as a starting point rather than an unsaved change
+async function prefillTemplate() {
+    const key = new URLSearchParams(location.search).get('template');
+    if (!key || isDirty.value) return;
+    if (!templates.value.some((t) => t.key === key)) return;
+    pickedTemplates.value = [key];
+    // Opened, as a template ticked by hand: its skills are in view
+    if (!openedTemplates.value.includes(key))
+        openedTemplates.value = [...openedTemplates.value, key];
+    await nextTick();
+    baseline.value = snapshot();
 }
 
 // "Create a PDP for them" (Share PDP) opens /pdps/new?for=<email>: that person is
