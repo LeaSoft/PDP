@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import AdminTable from '@/components/admin/AdminTable.vue';
 import LoginAsDialog from '@/components/admin/LoginAsDialog.vue';
+import {
+    DropdownMenu,
+    DropdownMenuCheckboxItem,
+    DropdownMenuContent,
+    DropdownMenuLabel,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
 import type { AppPageProps } from '@/types';
+import { formatKyivDate } from '@/utils/date';
 import { Head, router, usePage } from '@inertiajs/vue3';
-import { LogIn } from 'lucide-vue-next';
+import { LogIn, Pencil } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
 type Row = {
@@ -53,8 +61,8 @@ const columns = [
     { key: 'email', label: 'Email', sortable: true },
     { key: 'google_linked', label: 'Google' },
     { key: 'pro_level_key', label: 'Start Level' },
-    { key: 'current_level_key', label: 'Current Level' },
-    { key: 'actions', label: 'Actions', width: '190px' },
+    // Set by hand: the starting level stays, closed skills move it on from here
+    { key: 'current_level_key', label: 'Current Level', width: '170px' },
     { key: 'roles', label: 'Roles' },
     { key: 'last_activity_at', label: 'Last Activity', sortable: true },
     { key: 'pdp_count', label: 'PDPs', sortable: true },
@@ -123,18 +131,22 @@ watch([pageNum, perPage, sortBy, sortDir], () => {
     load();
 });
 
-async function setUserLevel(row: Row, levelKey: string) {
-    if (!levelKey) return;
+async function setCurrentLevel(row: Row, levelKey: string) {
+    if (!levelKey || levelKey === row.current_level_key) return;
     changingLevelFor.value = row.user_id;
     try {
-        const res = await fetchJson(`/users/${row.user_id}/pro-level.json`, {
-            method: 'PUT',
-            body: JSON.stringify({ level_key: levelKey }),
-        });
-        row.pro_level_key = levelKey;
+        const res = await fetchJson(
+            `/users/${row.user_id}/current-level.json`,
+            {
+                method: 'PUT',
+                body: JSON.stringify({ level_key: levelKey }),
+            },
+        );
         row.current_level_key =
-            typeof res?.key === 'string' ? res.key : row.current_level_key;
-        notifySuccess(`Level for ${row.name} updated`);
+            typeof res?.key === 'string' ? res.key : levelKey;
+        notifySuccess(
+            `${row.name}: level ${levelLabel(row.current_level_key)}`,
+        );
     } catch (e: any) {
         notifyError(jsonErrorMessage(e, 'Failed to update level'));
         await load();
@@ -197,15 +209,16 @@ onMounted(() => {
 <template>
     <Head title="Admin · Users" />
     <AdminLayout>
-        <div class="mb-4 flex md:justify-end">
+        <div class="mb-4">
             <!-- Filters: caption above the field; they wrap on narrow screens -->
             <div class="flex flex-wrap items-end gap-3 text-xs">
                 <label class="flex flex-col gap-1 text-muted-foreground"
                     >Active last (days)
                     <input
-                        class="w-20 rounded border bg-background px-2 py-1 text-foreground"
+                        class="w-28 rounded-md border bg-background px-3 py-2 text-sm text-foreground"
                         type="number"
                         min="0"
+                        placeholder="Any"
                         v-model.number="activeLastDays"
                         @change="
                             pageNum = 1;
@@ -240,10 +253,30 @@ onMounted(() => {
                 }
             "
         >
+            <template #cell:name="{ row }">
+                <span class="inline-flex items-center gap-1.5">
+                    {{ row.name }}
+                    <button
+                        v-if="!row.super_admin && row.user_id !== currentUserId"
+                        type="button"
+                        class="inline-grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-50"
+                        :title="`Log in as ${row.name}`"
+                        :aria-label="`Log in as ${row.name}`"
+                        :disabled="loggingInAs"
+                        data-test="login-as"
+                        @click="loginAsRow = row"
+                    >
+                        <LogIn class="size-3.5" aria-hidden="true" />
+                    </button>
+                </span>
+            </template>
+            <template #cell:email="{ row }">
+                <span class="text-muted-foreground">{{ row.email }}</span>
+            </template>
             <template #cell:last_activity_at="{ row }">
-                <span>{{
+                <span class="tabular-nums">{{
                     row.last_activity_at
-                        ? new Date(row.last_activity_at).toLocaleString()
+                        ? formatKyivDate(row.last_activity_at)
                         : '—'
                 }}</span>
             </template>
@@ -254,11 +287,7 @@ onMounted(() => {
                             ? 'Has signed in with Google'
                             : 'Has not signed in with Google yet'
                     "
-                    :class="
-                        row.google_linked
-                            ? 'text-green-600'
-                            : 'text-muted-foreground'
-                    "
+                    :class="row.google_linked ? '' : 'text-muted-foreground'"
                     >{{ row.google_linked ? '✓' : '—' }}</span
                 >
             </template>
@@ -266,86 +295,94 @@ onMounted(() => {
                 <span>{{ levelLabel(row.pro_level_key) }}</span>
             </template>
             <template #cell:current_level_key="{ row }">
-                <span>{{ levelLabel(row.current_level_key) }}</span>
-            </template>
-            <template #cell:actions="{ row }">
-                <div class="flex items-center gap-1.5">
-                    <select
-                        class="min-w-0 flex-1 rounded border border-border/80 bg-background px-2 py-1 text-xs text-foreground"
-                        :value="row.pro_level_key ?? ''"
-                        :disabled="
-                            changingLevelFor === row.user_id ||
-                            levels.length === 0
-                        "
-                        @change="
-                            setUserLevel(
-                                row,
-                                String(
-                                    ($event.target as HTMLSelectElement)
-                                        .value || '',
-                                ),
-                            )
-                        "
+                <select
+                    class="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm text-foreground disabled:opacity-60"
+                    :value="row.current_level_key ?? ''"
+                    :aria-label="`Current level of ${row.name}`"
+                    :disabled="
+                        changingLevelFor === row.user_id || levels.length === 0
+                    "
+                    data-test="current-level"
+                    @change="
+                        setCurrentLevel(
+                            row,
+                            String(
+                                ($event.target as HTMLSelectElement).value ||
+                                    '',
+                            ),
+                        )
+                    "
+                >
+                    <option value="" disabled>Select level…</option>
+                    <option
+                        v-for="lvl in levels"
+                        :key="lvl.key"
+                        :value="lvl.key"
                     >
-                        <option value="" disabled>Select level…</option>
-                        <option
-                            v-for="lvl in levels"
-                            :key="lvl.key"
-                            :value="lvl.key"
-                        >
-                            {{ lvl.title }}
-                        </option>
-                    </select>
-                    <button
-                        v-if="!row.super_admin && row.user_id !== currentUserId"
-                        type="button"
-                        class="inline-grid size-7 shrink-0 place-items-center rounded-md border border-border/80 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary disabled:opacity-50"
-                        :title="`Log in as ${row.name}`"
-                        :aria-label="`Log in as ${row.name}`"
-                        :disabled="loggingInAs"
-                        data-test="login-as"
-                        @click="loginAsRow = row"
-                    >
-                        <LogIn class="size-4" aria-hidden="true" />
-                    </button>
-                </div>
+                        {{ lvl.title }}
+                    </option>
+                </select>
             </template>
             <template #cell:roles="{ row }">
-                <div class="flex flex-col gap-1 text-xs">
-                    <label class="flex items-center gap-1">
-                        <input
-                            type="checkbox"
-                            :checked="row.super_admin"
-                            :disabled="
-                                changingRolesFor === row.user_id ||
-                                row.user_id === currentUserId
-                            "
-                            @change="
-                                setRole(
-                                    row,
-                                    'super_admin',
-                                    ($event.target as HTMLInputElement).checked,
-                                )
-                            "
-                        />
-                        Admin
-                    </label>
-                    <label class="flex items-center gap-1">
-                        <input
-                            type="checkbox"
-                            :checked="row.is_moderator"
+                <DropdownMenu>
+                    <DropdownMenuTrigger as-child>
+                        <button
+                            type="button"
+                            class="group inline-flex items-center gap-1 rounded-md px-1 py-0.5 hover:bg-muted disabled:opacity-60"
                             :disabled="changingRolesFor === row.user_id"
-                            @change="
-                                setRole(
-                                    row,
-                                    'is_moderator',
-                                    ($event.target as HTMLInputElement).checked,
-                                )
+                            :aria-label="`Roles of ${row.name}`"
+                            data-test="roles"
+                        >
+                            <span
+                                v-if="row.super_admin"
+                                class="rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+                                >Admin</span
+                            >
+                            <span
+                                v-if="row.is_moderator"
+                                class="rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+                                >Moderator</span
+                            >
+                            <span
+                                v-if="!row.super_admin && !row.is_moderator"
+                                class="text-muted-foreground"
+                                >—</span
+                            >
+                            <Pencil
+                                class="size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                                aria-hidden="true"
+                            />
+                        </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" class="w-44">
+                        <DropdownMenuLabel class="text-xs"
+                            >Roles</DropdownMenuLabel
+                        >
+                        <DropdownMenuCheckboxItem
+                            :model-value="row.super_admin"
+                            :disabled="
+                                row.user_id === currentUserId ||
+                                changingRolesFor === row.user_id
                             "
-                        />
-                        Moderator
-                    </label>
-                </div>
+                            @select.prevent
+                            @update:model-value="
+                                (v: boolean) => setRole(row, 'super_admin', v)
+                            "
+                        >
+                            Admin
+                        </DropdownMenuCheckboxItem>
+                        <DropdownMenuCheckboxItem
+                            :model-value="row.is_moderator"
+                            :disabled="changingRolesFor === row.user_id"
+                            @select.prevent
+                            @update:model-value="
+                                (v: boolean) => setRole(row, 'is_moderator', v)
+                            "
+                        >
+                            Moderator
+                        </DropdownMenuCheckboxItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </template>
         </AdminTable>
         <LoginAsDialog

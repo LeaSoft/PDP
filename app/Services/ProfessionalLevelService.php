@@ -53,7 +53,8 @@ class ProfessionalLevelService
         // Base threshold coming from the user's selected starting level (manual or at registration)
         $baseThreshold = $this->baseThresholdForUser($user, $levels);
         // Effective closed = base threshold + actually closed skills after start
-        $effectiveClosed = $baseThreshold + $closed;
+        // + the admin's adjustment (a current level set by hand)
+        $effectiveClosed = $baseThreshold + $closed + (int) $user->level_adjustment;
 
         // Find highest level whose threshold <= effective closed value
         $currentIdx = 0;
@@ -68,8 +69,11 @@ class ProfessionalLevelService
         $current = $levels[$currentIdx];
         $next = $levels[$currentIdx + 1] ?? null;
 
-        // Start progress from the higher of current level threshold and the user's base threshold
-        $from = max((int) $current['threshold'], (int) $baseThreshold);
+        // Start progress from the higher of current level threshold and the user's base
+        // threshold; when an admin set the level below the starting one, from the level
+        $from = $effectiveClosed < $baseThreshold
+            ? (int) $current['threshold']
+            : max((int) $current['threshold'], (int) $baseThreshold);
         $to = $next ? (int) $next['threshold'] : null;
 
         $percent = 100;
@@ -124,7 +128,8 @@ class ProfessionalLevelService
                 'threshold' => (int) ($lvl['threshold'] ?? 0),
             ];
         }
-        usort($normalized, fn($a, $b) => $a['threshold'] <=> $b['threshold']);
+        usort($normalized, fn ($a, $b) => $a['threshold'] <=> $b['threshold']);
+
         return $normalized;
     }
 
@@ -134,9 +139,29 @@ class ProfessionalLevelService
      * for the closed skills. Doesn't write current_level_key.
      *
      * @param  iterable<User>  $users
-     * @return array<int, string|null>  user id => level title
+     * @return array<int, string|null> user id => level title
      */
     public function currentTitlesFor(iterable $users): array
+    {
+        return array_map(fn ($lvl) => $lvl ? (string) $lvl['title'] : null, $this->currentLevelsFor($users));
+    }
+
+    /**
+     * Current level keys for many users at once (see currentTitlesFor).
+     *
+     * @param  iterable<User>  $users
+     * @return array<int, string|null> user id => level key
+     */
+    public function currentKeysFor(iterable $users): array
+    {
+        return array_map(fn ($lvl) => $lvl ? (string) $lvl['key'] : null, $this->currentLevelsFor($users));
+    }
+
+    /**
+     * @param  iterable<User>  $users
+     * @return array<int, array|null> user id => level (key, title, threshold)
+     */
+    private function currentLevelsFor(iterable $users): array
     {
         $users = collect($users);
         $levels = $this->levels();
@@ -156,16 +181,16 @@ class ProfessionalLevelService
 
         $out = [];
         foreach ($users as $u) {
-            $effective = $this->baseThresholdForUser($u, $levels) + (int) ($closed[$u->id] ?? 0);
-            $title = $levels[0]['title'];
+            $effective = $this->baseThresholdForUser($u, $levels) + (int) ($closed[$u->id] ?? 0) + (int) $u->level_adjustment;
+            $level = $levels[0];
             foreach ($levels as $lvl) {
                 if ($effective >= (int) $lvl['threshold']) {
-                    $title = $lvl['title'];
+                    $level = $lvl;
                 } else {
                     break;
                 }
             }
-            $out[$u->id] = (string) $title;
+            $out[$u->id] = $level;
         }
 
         return $out;
@@ -177,7 +202,7 @@ class ProfessionalLevelService
     public function baseThresholdForUser(User $user, ?array $levels = null): int
     {
         $levels = $levels ?? $this->levels();
-        if (!$user->pro_level_key) {
+        if (! $user->pro_level_key) {
             return 0;
         }
         foreach ($levels as $lvl) {
@@ -185,6 +210,7 @@ class ProfessionalLevelService
                 return (int) ($lvl['threshold'] ?? 0);
             }
         }
+
         return 0;
     }
 }
