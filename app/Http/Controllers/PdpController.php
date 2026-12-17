@@ -3,16 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Pdp;
-use App\Support\BlockedStatus;
-use App\Support\ProgressFiles;
 use App\Models\PdpSkill;
 use App\Models\PdpSkillCriterionProgress;
 use App\Models\PdpTemplate;
 use App\Models\User;
 use App\Services\NotificationService;
+use App\Services\PdpListStats;
 use App\Services\PdpSkillService;
 use App\Services\PdpTemplateSyncService;
+use App\Services\ProfessionalLevelService;
+use App\Support\BlockedStatus;
 use App\Support\CriterionLinks;
+use App\Support\ProgressFiles;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +23,7 @@ use Illuminate\Validation\ValidationException;
 
 class PdpController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, PdpListStats $stats)
     {
         // Your drafts (user_id is their creator until publishing) only on request:
         // the PDP list shows them; other screens (dashboard, tour, template assign) don't
@@ -33,11 +35,16 @@ class PdpController extends Controller
             ->orderByDesc('created_at')
             ->get();
         $this->attachDraftPeople($pdps->all());
+        // The PDP List cards' counts (other screens need only the PDPs); drafts
+        // have their own card. The owner is you: no level
+        if ($request->boolean('with_stats')) {
+            $stats->attach($pdps->reject(fn (Pdp $p) => $p->is_draft)->values(), ownerLevel: false);
+        }
 
         return response()->json($pdps);
     }
 
-    public function shared(Request $request)
+    public function shared(Request $request, PdpListStats $stats)
     {
         $pdps = Pdp::query()
             ->whereHas('curators', fn ($q) => $q->where('users.id', $request->user()->id))
@@ -72,6 +79,9 @@ class PdpController extends Controller
         foreach ($pdps as $p) {
             $p->setAttribute('pending_count', $byPdp[$p->id]['count'] ?? 0);
             $p->setAttribute('first_pending', $byPdp[$p->id]['first'] ?? null);
+        }
+        if ($request->boolean('with_stats')) {
+            $stats->attach($pdps);
         }
 
         return response()->json($pdps);
@@ -309,7 +319,7 @@ class PdpController extends Controller
 
         $found = $query->limit($limit)->get();
         // Worked out live (starting level + closed skills), as on the profile
-        $titles = app(\App\Services\ProfessionalLevelService::class)->currentTitlesFor($found);
+        $titles = app(ProfessionalLevelService::class)->currentTitlesFor($found);
         $users = $found->map(fn (User $u) => [
             'id' => $u->id,
             'name' => $u->name,
