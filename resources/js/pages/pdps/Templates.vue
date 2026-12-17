@@ -41,7 +41,7 @@ function onAssignModalUpdate(v: boolean) {
 
 async function onDeleteTemplate(t: TemplateItem) {
     const ok = await confirmDialog(
-        `“${t.title}” is deleted, and so are its skills in all PDPs (except those changed by hand). This can’t be undone.`,
+        `“${t.title}” will be deleted. Skills already added to PDPs from this template stay in those PDPs. This action can’t be undone.`,
         {
             title: 'Delete template?',
             confirmLabel: 'Delete',

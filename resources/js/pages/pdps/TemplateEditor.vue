@@ -224,7 +224,7 @@ const counter = (n: number, max: number) => ({
         :description="
             isNew
                 ? 'Fill in the template and its skills. Each skill needs a name and at least one win criterion.'
-                : 'Changes also reach the open PDPs made from this template; skills changed there by hand stay as they are.'
+                : 'Changes apply to PDPs created from this template afterwards.'
         "
         :back="BACK"
     >
