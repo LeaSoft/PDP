@@ -934,7 +934,7 @@ async function http(url: string, options: RequestInit = {}) {
 // Loaders
 async function loadPdps() {
     // The PDP list shows your drafts too
-    pdps.value = await http('/pdps.json?with_drafts=1');
+    pdps.value = await http('/pdps.json?with_drafts=1&with_stats=1');
 }
 
 /**
@@ -944,7 +944,7 @@ async function loadPdps() {
  */
 async function loadSharedPdps(strict = false) {
     try {
-        sharedPdps.value = await http('/pdps.shared.json');
+        sharedPdps.value = await http('/pdps.shared.json?with_stats=1');
     } catch (e) {
         if (strict) throw e;
     }
@@ -1354,7 +1354,7 @@ let approvalsSeq = 0;
 async function onApprovalsChanged() {
     const seq = ++approvalsSeq;
     await Promise.all([
-        http('/pdps.shared.json')
+        http('/pdps.shared.json?with_stats=1')
             .then((data) => {
                 if (seq === approvalsSeq && Array.isArray(data))
                     sharedPdps.value = data;

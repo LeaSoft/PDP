@@ -3,7 +3,9 @@
 // (?tab=mine|mentees|drafts) and the session, so going back to the list from a
 // PDP page shows the same tab; an explicit ?tab= wins (the tour uses ?tab=first).
 import HelpTip from '@/components/common/HelpTip.vue';
+import PdpCardDetails from '@/components/pdps/PdpCardDetails.vue';
 import WaitingApprovals from '@/components/pdps/WaitingApprovals.vue';
+import { initials } from '@/utils/initials';
 import { router } from '@inertiajs/vue3';
 import { Check, Lock, Pencil, Plus } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
@@ -25,6 +27,14 @@ export type Pdp = {
     /** Mentees' PDPs: progress entries waiting for your approval */
     pending_count?: number;
     first_pending?: { skill_id: number; criterion_index: number } | null;
+    /** Card counts (published PDPs): criteria closed of all, entries returned
+     * and waiting for approval, the mentors and the owner's level */
+    criteria_total?: number;
+    criteria_closed?: number;
+    returned_count?: number;
+    waiting_count?: number;
+    mentor_names?: string[];
+    owner_level?: string | null;
     /** "Close PDP": when, by whom and the summary (status Done) */
     closed_at?: string | null;
     closed_by?: { id: number; name: string } | null;
@@ -89,7 +99,7 @@ const sortedShared = computed(() =>
 const completedStarts = (list: Pdp[], i: number) =>
     isClosed(list[i]) && (i === 0 || !isClosed(list[i - 1]));
 const closedCount = (list: Pdp[]) => list.filter(isClosed).length;
-const statusLabel = (p: Pdp) => (isClosed(p) ? 'Closed' : p.status);
+const entriesText = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
 
 const TABS: PdpTab[] = ['mine', 'mentees', 'drafts'];
 const TAB_KEY = 'pdp.listTab';
@@ -214,17 +224,6 @@ function statusColor(status: string) {
     if (status === 'Blocked') return 'bg-red-500';
     return 'bg-slate-400';
 }
-
-function statusBadge(status: string) {
-    // Done = closed: grey "Closed", as on the PDP page
-    if (status === 'Done')
-        return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
-    if (status === 'In Progress')
-        return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300';
-    if (status === 'Blocked')
-        return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300';
-    return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
-}
 </script>
 
 <template>
@@ -321,8 +320,12 @@ function statusBadge(status: string) {
                         <Check class="size-3.5" aria-hidden="true" />
                         Completed · {{ closedCount(ownedPdps) }}
                     </h3>
-                    <button
+                    <div
+                        role="link"
+                        tabindex="0"
+                        :aria-label="`Open ${p.title}`"
                         :data-tour="i === 0 ? 'pdp-card' : undefined"
+                        :data-test="`my-pdp-${p.id}`"
                         class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
                         :class="
                             selectedPdpId === p.id
@@ -330,6 +333,7 @@ function statusBadge(status: string) {
                                 : 'border-border hover:border-foreground/25'
                         "
                         @click="emit('selectPdp', p.id)"
+                        @keydown.enter.self.prevent="emit('selectPdp', p.id)"
                     >
                         <!-- Status accent bar -->
                         <div
@@ -337,7 +341,7 @@ function statusBadge(status: string) {
                             :class="statusColor(p.status)"
                         ></div>
 
-                        <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-start gap-2">
                             <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-2">
                                     <span
@@ -384,52 +388,40 @@ function statusBadge(status: string) {
                                         </span>
                                     </template>
                                 </div>
-                                <div
-                                    class="mt-1 flex flex-wrap items-center gap-1.5"
-                                >
+                                <PdpCardDetails :pdp="p" show-mentors>
                                     <span
-                                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
-                                        :class="statusBadge(p.status)"
-                                        >{{ statusLabel(p) }}</span
+                                        v-if="p.returned_count"
+                                        class="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                                        :data-test="`returned-${p.id}`"
+                                        >{{
+                                            entriesText(p.returned_count)
+                                        }}
+                                        returned</span
                                     >
                                     <span
-                                        class="text-[11px] text-muted-foreground"
-                                        >{{ p.priority }}</span
+                                        v-if="p.waiting_count"
+                                        class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                        :data-test="`waiting-${p.id}`"
+                                        >{{
+                                            entriesText(p.waiting_count)
+                                        }}
+                                        waiting for approval</span
                                     >
-                                    <span
-                                        v-if="p.eta"
-                                        class="text-[11px] text-muted-foreground"
-                                        >· ETA: {{ p.eta }}</span
-                                    >
-                                </div>
-                                <p
-                                    v-if="
-                                        p.status === 'Blocked' &&
-                                        p.blocked_reason
-                                    "
-                                    class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
-                                    :title="p.blocked_reason"
-                                    data-test="pdp-card-blocked-reason"
-                                >
-                                    Blocked: {{ p.blocked_reason }}
-                                </p>
+                                </PdpCardDetails>
                             </div>
-                            <div class="flex shrink-0 flex-col items-end gap-2">
-                                <span
-                                    class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                                >
-                                    {{ p.skills_count ?? 0 }} skills
-                                </span>
-                                <button
-                                    v-if="!isClosed(p)"
-                                    class="rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
-                                    @click.stop="emit('openEditPdp', p)"
-                                >
-                                    Edit
-                                </button>
-                            </div>
+                            <button
+                                v-if="!isClosed(p)"
+                                type="button"
+                                class="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                :aria-label="`Edit ${p.title}`"
+                                title="Edit PDP"
+                                @click.stop="emit('openEditPdp', p)"
+                                @keydown.enter.stop
+                            >
+                                <Pencil class="size-4" aria-hidden="true" />
+                            </button>
                         </div>
-                    </button>
+                    </div>
                 </template>
             </div>
             <p v-else :class="EMPTY" data-test="pdp-empty-mine">
@@ -474,7 +466,7 @@ function statusBadge(status: string) {
                     <div
                         role="link"
                         tabindex="0"
-                        :aria-label="`Open ${p.title}`"
+                        :aria-label="`Open ${p.user ? `${p.user.name || p.user.email}: ` : ''}${p.title}`"
                         :data-tour="i === 0 ? 'pdp-card' : undefined"
                         :data-test="`mentee-pdp-${p.id}`"
                         class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
@@ -495,69 +487,60 @@ function statusBadge(status: string) {
                             :class="statusColor(p.status)"
                         ></div>
 
-                        <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-start gap-3">
+                            <span
+                                class="grid size-9 shrink-0 place-items-center rounded-full border bg-muted text-xs font-semibold"
+                                aria-hidden="true"
+                                >{{ initials(p.user ?? { email: '?' }) }}</span
+                            >
                             <div class="min-w-0 flex-1">
-                                <span
-                                    class="truncate font-semibold transition-colors group-hover:text-primary"
-                                    >{{ p.title }}</span
-                                >
-                                <div
-                                    class="mt-1 flex flex-wrap items-center gap-1.5"
-                                >
+                                <div class="truncate">
                                     <span
-                                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
-                                        :class="statusBadge(p.status)"
-                                        >{{ statusLabel(p) }}</span
+                                        class="font-semibold"
+                                        :title="p.user?.email"
+                                        >{{
+                                            p.user
+                                                ? p.user.name || p.user.email
+                                                : 'Deleted user'
+                                        }}</span
+                                    ><span
+                                        v-if="p.owner_level"
+                                        class="text-xs text-muted-foreground"
                                     >
-                                    <span
-                                        class="text-[11px] text-muted-foreground"
-                                        >{{ p.priority }}</span
-                                    >
-                                    <span
-                                        v-if="p.eta"
-                                        class="text-[11px] text-muted-foreground"
-                                        >· ETA: {{ p.eta }}</span
+                                        · {{ p.owner_level }}</span
                                     >
                                 </div>
-                                <p
-                                    v-if="
-                                        p.status === 'Blocked' &&
-                                        p.blocked_reason
-                                    "
-                                    class="mt-1 line-clamp-2 text-[11px] break-words text-[#dc2626] dark:text-[#f07575]"
-                                    :title="p.blocked_reason"
-                                    data-test="pdp-card-blocked-reason"
-                                >
-                                    Blocked: {{ p.blocked_reason }}
-                                </p>
                                 <div
-                                    v-if="p.user"
-                                    class="mt-1 text-[11px] text-muted-foreground"
+                                    class="truncate text-sm font-medium text-muted-foreground transition-colors group-hover:text-primary"
                                 >
-                                    Owner: {{ p.user.name || p.user.email
-                                    }}<span v-if="p.user.name">
-                                        ({{ p.user.email }})</span
-                                    >
+                                    {{ p.title }}
                                 </div>
+                                <PdpCardDetails :pdp="p">
+                                    <button
+                                        v-if="p.pending_count"
+                                        type="button"
+                                        class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                                        :title="`Open the ${p.pending_count === 1 ? 'entry' : 'first entry'} waiting for your approval`"
+                                        :data-test="`approve-${p.id}`"
+                                        @click.stop="emit('openApproval', p)"
+                                        @keydown.enter.stop
+                                    >
+                                        {{ entriesText(p.pending_count) }}
+                                        waiting for approval →
+                                    </button>
+                                </PdpCardDetails>
                             </div>
-                            <div class="flex shrink-0 flex-col items-end gap-2">
-                                <span
-                                    class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                                >
-                                    {{ p.skills_count ?? 0 }} skills
-                                </span>
-                                <button
-                                    v-if="p.pending_count"
-                                    type="button"
-                                    class="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-100 dark:hover:bg-amber-900/70"
-                                    :title="`Open the ${p.pending_count === 1 ? 'entry' : 'first entry'} waiting for your approval`"
-                                    :data-test="`approve-${p.id}`"
-                                    @click.stop="emit('openApproval', p)"
-                                    @keydown.enter.stop
-                                >
-                                    {{ p.pending_count }} to approve →
-                                </button>
-                            </div>
+                            <button
+                                v-if="!isClosed(p)"
+                                type="button"
+                                class="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                :aria-label="`Edit ${p.title}`"
+                                title="Edit PDP"
+                                @click.stop="emit('openEditPdp', p)"
+                                @keydown.enter.stop
+                            >
+                                <Pencil class="size-4" aria-hidden="true" />
+                            </button>
                         </div>
                     </div>
                 </template>
