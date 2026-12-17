@@ -62,6 +62,10 @@ const emit = defineEmits<{
     (e: 'approvalsChanged'): void;
 }>();
 
+/** An empty tab: a box that says what will appear there */
+const EMPTY =
+    'rounded-lg border bg-card px-6 py-8 text-center text-sm text-muted-foreground';
+
 const PUBLISH_HELP =
     'The person in “PDP for” and the mentors will see the PDP. Both are required to publish.';
 
@@ -428,9 +432,10 @@ function statusBadge(status: string) {
                     </button>
                 </template>
             </div>
-            <p v-else class="text-sm text-muted-foreground">
-                No PDPs yet. Add the first PDP<template v-if="drafts.length">
-                    or publish one of your
+            <p v-else :class="EMPTY" data-test="pdp-empty-mine">
+                You have no PDPs yet. Add PDP to start tracking your
+                growth<template v-if="drafts.length"
+                    >, or publish one of your
                     <button
                         type="button"
                         class="font-medium text-primary hover:underline"
@@ -557,9 +562,9 @@ function statusBadge(status: string) {
                     </div>
                 </template>
             </div>
-            <p v-else class="text-sm text-muted-foreground">
-                No mentees’ PDPs yet. A PDP appears here when its owner adds you
-                as a mentor.
+            <p v-else :class="EMPTY" data-test="pdp-empty-mentees">
+                You have no mentees yet. When someone assigns you as a mentor,
+                their PDPs appear here.
             </p>
         </div>
 
@@ -648,7 +653,7 @@ function statusBadge(status: string) {
                     </div>
                 </div>
             </div>
-            <p v-else class="text-sm text-muted-foreground">
+            <p v-else :class="EMPTY" data-test="pdp-empty-drafts">
                 No drafts. On Create PDP, “Save as draft” keeps a plan visible
                 only to you until you publish it.
             </p>

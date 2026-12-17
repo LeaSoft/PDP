@@ -937,13 +937,16 @@ async function loadPdps() {
     pdps.value = await http('/pdps.json?with_drafts=1');
 }
 
-/** strict: a failure is thrown (the list then offers "Try again"), not shown as "no mentees" */
+/**
+ * strict: a failure is thrown (the list then offers "Try again"). Otherwise (a
+ * reload after a save) the list loaded before stays: a failure is never shown as
+ * "no mentees"
+ */
 async function loadSharedPdps(strict = false) {
     try {
         sharedPdps.value = await http('/pdps.shared.json');
     } catch (e) {
         if (strict) throw e;
-        sharedPdps.value = [];
     }
 }
 
