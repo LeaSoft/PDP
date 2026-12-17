@@ -99,6 +99,7 @@ class DashboardTabsTest extends TestCase
             ->assertJsonPath('pdps.0.owner.name', 'Helen')
             ->assertJsonPath('pdps.0.waiting', 2)
             ->assertJsonPath('pdps.0.first_waiting.criterion_index', 1)
+            ->assertJsonPath('pdps.0.first_waiting.skill', 'API Testing')
             ->assertJsonPath('pdps.0.closed', 1)
             ->assertJsonPath('pdps.0.total', 3);
 

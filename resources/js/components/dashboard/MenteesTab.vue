@@ -5,7 +5,7 @@ import LevelProgress from '@/components/dashboard/LevelProgress.vue';
 import { formatKyivDate } from '@/utils/date';
 import { etaIsOverdue } from '@/utils/eta';
 import { Link } from '@inertiajs/vue3';
-import { ChevronRight, ListChecks, Plus } from 'lucide-vue-next';
+import { Check, ChevronRight, ListChecks, Plus } from 'lucide-vue-next';
 import { computed } from 'vue';
 
 export type MenteePdp = {
@@ -23,7 +23,11 @@ export type MenteePdp = {
     closed: number;
     waiting: number;
     oldest_waiting_at: string | null;
-    first_waiting: { skill_id: number; criterion_index: number } | null;
+    first_waiting: {
+        skill_id: number;
+        skill: string;
+        criterion_index: number;
+    } | null;
     last_entry_at: string | null;
 };
 
@@ -41,7 +45,13 @@ const emit = defineEmits<{ (e: 'retry'): void }>();
 const STALE_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
 
-const list = computed(() => props.pdps ?? []);
+// Tiles and "My mentees" are about the open PDPs; closed ones are only counted
+const list = computed(() =>
+    (props.pdps ?? []).filter((p) => p.status !== 'Done'),
+);
+const completedCount = computed(
+    () => (props.pdps?.length ?? 0) - list.value.length,
+);
 const pct = (closed: number, total: number) =>
     total ? Math.min(100, Math.round((100 * closed) / total)) : 0;
 const isOverdue = (p: MenteePdp) => p.status !== 'Done' && etaIsOverdue(p.eta);
@@ -113,11 +123,7 @@ const mentees = computed(() => {
     }
     return [...byOwner.values()]
         .map((m) => {
-            // Open PDPs first: the one to open from the row
-            const pdps = [...m.pdps].sort(
-                (a, b) =>
-                    Number(a.status === 'Done') - Number(b.status === 'Done'),
-            );
+            const pdps = m.pdps;
             const total = pdps.reduce((n, p) => n + p.total, 0);
             const closed = pdps.reduce((n, p) => n + p.closed, 0);
             const last = pdps
@@ -292,7 +298,16 @@ const mentees = computed(() => {
                                     >
                                     <span
                                         class="block truncate text-xs text-muted-foreground"
-                                        >{{ p.title }}</span
+                                        :title="
+                                            p.first_waiting
+                                                ? `Oldest entry: ${p.first_waiting.skill}`
+                                                : undefined
+                                        "
+                                        >{{
+                                            [p.title, p.first_waiting?.skill]
+                                                .filter(Boolean)
+                                                .join(' · ')
+                                        }}</span
                                     >
                                 </span>
                                 <span
@@ -355,7 +370,7 @@ const mentees = computed(() => {
                             >All mentees’ PDPs →</Link
                         >
                     </div>
-                    <ul class="divide-y">
+                    <ul v-if="mentees.length" class="divide-y">
                         <li v-for="m in mentees" :key="m.id">
                             <Link
                                 :href="`/pdps/${m.pdps[0].id}`"
@@ -429,6 +444,22 @@ const mentees = computed(() => {
                             </Link>
                         </li>
                     </ul>
+                    <p v-else class="text-sm text-muted-foreground">
+                        No active mentees’ PDPs.
+                    </p>
+                    <p
+                        v-if="completedCount"
+                        class="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground"
+                        data-test="mentees-completed"
+                    >
+                        <Check class="size-4 text-primary" aria-hidden="true" />
+                        Completed mentees’ PDPs: {{ completedCount }} ·
+                        <Link
+                            href="/pdps?tab=mentees#completed"
+                            class="font-medium text-primary hover:underline"
+                            >View</Link
+                        >
+                    </p>
                 </section>
             </div>
         </template>

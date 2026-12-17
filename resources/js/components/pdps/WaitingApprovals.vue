@@ -26,7 +26,11 @@ type Waiting = {
 const FIRST = 3;
 
 // Approved or returned: the PDP cards and the counts follow
-const emit = defineEmits<{ (e: 'changed'): void }>();
+const emit = defineEmits<{
+    (e: 'changed'): void;
+    /** The first load is done: the block has its height */
+    (e: 'loaded'): void;
+}>();
 
 const items = ref<Waiting[]>([]);
 const loaded = ref(false);
@@ -49,7 +53,10 @@ async function load() {
                     (e?.message || 'Error'),
             );
     } finally {
-        loaded.value = true;
+        if (!loaded.value) {
+            loaded.value = true;
+            emit('loaded');
+        }
     }
 }
 onMounted(load);
