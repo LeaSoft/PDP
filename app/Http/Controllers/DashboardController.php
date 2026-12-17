@@ -129,7 +129,7 @@ class DashboardController extends Controller
             ->whereHas('curators', fn ($q) => $q->where('users.id', $me))
             ->where('user_id', '!=', $me)
             ->published()
-            ->with(['user:id,name,email,pro_level_key', 'skills:id,pdp_id,criteria'])
+            ->with(['user:id,name,email,pro_level_key', 'skills:id,pdp_id,skill,criteria'])
             ->orderBy('title')
             ->get();
         $approved = $this->approvedCriteria($pdps);
@@ -169,7 +169,7 @@ class DashboardController extends Controller
                     $waiting++;
                     if (! $oldest || $e->created_at < $oldest) {
                         $oldest = $e->created_at;
-                        $first = ['skill_id' => (int) $s->id, 'criterion_index' => (int) $e->criterion_index];
+                        $first = ['skill_id' => (int) $s->id, 'skill' => (string) $s->skill, 'criterion_index' => (int) $e->criterion_index];
                     }
                 }
             }

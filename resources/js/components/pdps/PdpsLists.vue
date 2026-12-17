@@ -124,8 +124,9 @@ function resolveFirst() {
         !ownedPdps.value.length && props.sharedPdps.length ? 'mentees' : 'mine';
 }
 watch(() => props.loaded, resolveFirst);
-// /pdps?tab=mine#completed (the dashboard's "Completed PDPs · View"): once the
-// list is there, scroll to its Completed heading
+// /pdps?tab=mine#completed or ?tab=mentees#completed (the dashboard's
+// "Completed … · View"): once the list is there, scroll to its Completed heading;
+// on the mentees tab once more when the waiting entries above it have loaded
 function scrollToCompleted() {
     if (window.location.hash !== '#completed' || props.loaded === false) return;
     nextTick(() =>
@@ -452,12 +453,14 @@ function statusBadge(status: string) {
             <WaitingApprovals
                 v-if="loaded"
                 @changed="emit('approvalsChanged')"
+                @loaded="scrollToCompleted"
             />
             <div v-if="sharedPdps.length" class="space-y-2">
                 <template v-for="(p, i) in sortedShared" :key="'s-' + p.id">
                     <h3
                         v-if="completedStarts(sortedShared, i)"
-                        class="flex items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                        id="completed"
+                        class="flex scroll-mt-4 items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
                         data-test="pdp-completed-mentees"
                     >
                         <Check class="size-3.5" aria-hidden="true" />
