@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Carbon; // fallback if needed
 
 class AdminDashboardController extends Controller
 {
@@ -31,6 +30,10 @@ class AdminDashboardController extends Controller
         $totalPdps = DB::table('pdps')->where('is_draft', false)->whereNull('deleted_at')->count();
         // Consider PDP "active" when not finalized (status != 'Done')
         $activePdps = DB::table('pdps')->where('is_draft', false)->whereNull('deleted_at')->where('status', '!=', 'Done')->count();
+        // Closed with "Close PDP" (status Done)
+        $completedPdps = DB::table('pdps')->where('is_draft', false)->whereNull('deleted_at')->where('status', 'Done')->count();
+        // Admin panel → Deleted (a deleted draft is gone for good, so it is not here)
+        $deletedPdps = DB::table('pdps')->where('is_draft', false)->whereNotNull('deleted_at')->count();
 
         // Entries (progress entries)
         $pendingOnLivePdps = fn () => DB::table('pdp_skill_criterion_progress as p')
@@ -75,6 +78,8 @@ class AdminDashboardController extends Controller
             'pdps' => [
                 'total' => (int) $totalPdps,
                 'active' => (int) $activePdps,
+                'completed' => (int) $completedPdps,
+                'deleted' => (int) $deletedPdps,
             ],
             'entries' => [
                 'pending' => (int) $totalPendingEntries,

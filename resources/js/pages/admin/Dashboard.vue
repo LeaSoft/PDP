@@ -1,12 +1,15 @@
 <script setup lang="ts">
+// Admin panel → Overview: the company's numbers, each opening its tab. Rows that
+// need attention (entries waiting, overloaded mentors) are tinted red.
 import AdminLayout from '@/layouts/AdminLayout.vue';
-import { fetchJson } from '@/lib/csrf';
+import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
 import { Head, Link } from '@inertiajs/vue3';
+import { RefreshCw } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 type Metrics = {
     users: { total: number; active_last_7_days: number };
-    pdps: { total: number; active: number };
+    pdps: { total: number; active: number; completed: number; deleted: number };
     entries: { pending: number; pending_over_7_days: number };
     curators: { total: number; overloaded: number };
 };
@@ -16,18 +19,24 @@ const error = ref<string | null>(null);
 const data = ref<Metrics | null>(null);
 const lastUpdatedAt = ref<string | null>(null);
 let intervalId: number | null = null;
+let seq = 0;
 
 async function load() {
+    const mine = ++seq;
     loading.value = true;
     error.value = null;
     try {
         const res = await fetchJson('/admin/dashboard');
+        if (mine !== seq) return;
         data.value = res as Metrics;
-        lastUpdatedAt.value = new Date().toLocaleTimeString();
-    } catch (e: any) {
-        error.value = e?.message || 'Failed to load metrics';
+        lastUpdatedAt.value = new Date().toLocaleTimeString('en-GB');
+    } catch (e: unknown) {
+        if (mine === seq)
+            error.value =
+                'Couldn’t load the metrics: ' +
+                jsonErrorMessage(e, 'check the connection and press Refresh.');
     } finally {
-        loading.value = false;
+        if (mine === seq) loading.value = false;
     }
 }
 
@@ -36,7 +45,6 @@ onMounted(() => {
     // Auto-refresh every ~90 seconds
     intervalId = window.setInterval(load, 90_000);
 });
-
 onBeforeUnmount(() => {
     if (intervalId) window.clearInterval(intervalId);
 });
@@ -45,157 +53,160 @@ type MetricRow = {
     label: string;
     value: number;
     href: string;
-    tone: 'neutral' | 'good' | 'warn' | 'bad';
+    /** Needs attention: the row is tinted red */
+    problem?: boolean;
 };
 
 const rows = computed<MetricRow[]>(() => {
-    if (!data.value) return [];
-    return [
-        {
-            label: 'Users — Total',
-            value: data.value.users.total,
-            href: '/admin/users',
-            tone: data.value.users.total > 0 ? 'good' : 'neutral',
-        },
+    const d = data.value;
+    if (!d) return [];
+    const list: MetricRow[] = [
+        { label: 'Users — Total', value: d.users.total, href: '/admin/users' },
         {
             label: 'Users — Active (7d)',
-            value: data.value.users.active_last_7_days,
+            value: d.users.active_last_7_days,
             href: '/admin/users?active_last_days=7',
-            tone: data.value.users.active_last_7_days > 0 ? 'good' : 'warn',
         },
-        {
-            label: 'PDPs — Total',
-            value: data.value.pdps.total,
-            href: '/admin/pdps',
-            tone: data.value.pdps.total > 0 ? 'good' : 'neutral',
-        },
+        { label: 'PDPs — Total', value: d.pdps.total, href: '/admin/pdps' },
         {
             label: 'PDPs — Active',
-            value: data.value.pdps.active,
+            value: d.pdps.active,
             href: '/admin/pdps?status=active',
-            tone: data.value.pdps.active > 0 ? 'good' : 'warn',
+        },
+        {
+            label: 'PDPs — Completed',
+            value: d.pdps.completed,
+            href: '/admin/pdps?status=done',
         },
         {
             label: 'Entries — Pending',
-            value: data.value.entries.pending,
+            value: d.entries.pending,
             href: '/admin/entries?status=pending',
-            tone:
-                data.value.entries.pending === 0
-                    ? 'good'
-                    : data.value.entries.pending <= 10
-                      ? 'warn'
-                      : 'bad',
+            problem: d.entries.pending > 0,
         },
         {
             label: 'Entries — Pending > 7d',
-            value: data.value.entries.pending_over_7_days,
+            value: d.entries.pending_over_7_days,
             href: '/admin/entries?status=pending&older_than=7',
-            tone:
-                data.value.entries.pending_over_7_days === 0
-                    ? 'good'
-                    : data.value.entries.pending_over_7_days <= 10
-                      ? 'warn'
-                      : 'bad',
+            problem: d.entries.pending_over_7_days > 0,
         },
         {
             label: 'Mentors — Total',
-            value: data.value.curators.total,
+            value: d.curators.total,
             href: '/admin/curators',
-            tone: data.value.curators.total > 0 ? 'good' : 'neutral',
-        },
-        {
-            label: 'Mentors — Overloaded',
-            value: data.value.curators.overloaded,
-            href: '/admin/curators?overloaded=1',
-            tone: data.value.curators.overloaded === 0 ? 'good' : 'bad',
         },
     ];
+    // Shown only when there is a problem
+    if (d.curators.overloaded > 0)
+        list.push({
+            label: 'Mentors — Overloaded',
+            value: d.curators.overloaded,
+            href: '/admin/curators?overloaded=1',
+            problem: true,
+        });
+    list.push({
+        label: 'PDPs — Deleted',
+        value: d.pdps.deleted,
+        href: '/admin/deleted',
+    });
+    return list;
 });
-
-function rowToneClass(tone: MetricRow['tone']) {
-    if (tone === 'good') return 'bg-emerald-50/60 dark:bg-emerald-950/30';
-    if (tone === 'warn') return 'bg-amber-50/70 dark:bg-amber-950/30';
-    if (tone === 'bad') return 'bg-rose-50/70 dark:bg-rose-950/35';
-    return '';
-}
 </script>
 
 <template>
     <Head title="Admin panel" />
     <AdminLayout>
-        <div class="mx-auto max-w-7xl px-4 pt-6 md:px-6 md:pt-8">
-            <div class="mb-8 flex items-center justify-end">
-                <button
-                    class="rounded-md border px-3 py-1 text-sm"
-                    @click="load"
-                    :disabled="loading"
-                >
-                    Refresh
-                </button>
+        <section
+            class="rounded-xl border p-5"
+            aria-labelledby="admin-overview-title"
+        >
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <h2 id="admin-overview-title" class="text-base font-semibold">
+                    Global overview
+                </h2>
+                <div class="flex items-center gap-3">
+                    <span
+                        v-if="lastUpdatedAt"
+                        class="text-xs text-muted-foreground"
+                        data-test="admin-updated"
+                        >Last updated at {{ lastUpdatedAt }}</span
+                    >
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm hover:bg-muted disabled:opacity-60"
+                        :disabled="loading"
+                        :aria-busy="loading"
+                        @click="load"
+                    >
+                        <RefreshCw
+                            class="size-3.5"
+                            :class="loading ? 'animate-spin' : ''"
+                            aria-hidden="true"
+                        />
+                        Refresh
+                    </button>
+                </div>
             </div>
 
-            <div
-                v-if="lastUpdatedAt"
-                class="mb-5 text-xs text-muted-foreground"
-            >
-                Last updated at {{ lastUpdatedAt }}
-            </div>
-
-            <div
-                v-if="error"
-                class="mb-5 rounded-md border border-rose-200 bg-rose-50 p-3 text-rose-700 dark:border-rose-900/40 dark:bg-rose-950/35 dark:text-rose-200"
-            >
+            <p v-if="error" class="mb-3 text-sm text-destructive" role="alert">
                 {{ error }}
-            </div>
-
-            <div v-if="loading" class="text-sm text-muted-foreground">
+            </p>
+            <p
+                v-if="!data && loading"
+                class="text-sm text-muted-foreground"
+                role="status"
+            >
                 Loading…
-            </div>
+            </p>
 
-            <div v-else-if="data" class="overflow-hidden rounded-md border">
-                <table class="w-full table-auto text-sm">
-                    <thead class="bg-muted/40">
-                        <tr>
-                            <th
-                                class="px-3 py-2 text-left text-xs font-medium text-muted-foreground"
-                            >
-                                Metric
-                            </th>
-                            <th
-                                class="px-3 py-2 text-left text-xs font-medium text-muted-foreground"
-                            >
-                                Value
-                            </th>
-                            <th
-                                class="px-3 py-2 text-left text-xs font-medium text-muted-foreground"
-                            >
-                                Open
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr
-                            v-for="row in rows"
-                            :key="row.label"
-                            :class="rowToneClass(row.tone)"
-                            class="border-t"
+            <table v-if="data" class="w-full table-auto text-sm">
+                <thead>
+                    <tr>
+                        <th
+                            class="px-2 py-2 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                         >
-                            <td class="px-3 py-2">{{ row.label }}</td>
-                            <td class="px-3 py-2 font-semibold">
-                                {{ row.value }}
-                            </td>
-                            <td class="px-3 py-2">
-                                <Link
-                                    :href="row.href"
-                                    class="rounded border px-2 py-1 text-xs hover:bg-muted dark:border-border/70 dark:hover:bg-muted/80"
-                                >
-                                    Open tab
-                                </Link>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+                            Metric
+                        </th>
+                        <th
+                            class="px-2 py-2 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                        >
+                            Value
+                        </th>
+                        <th class="px-2 py-2">
+                            <span class="sr-only">Open</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr
+                        v-for="row in rows"
+                        :key="row.label"
+                        class="border-t"
+                        :class="
+                            row.problem ? 'bg-red-50 dark:bg-red-950/30' : ''
+                        "
+                        :data-test="
+                            row.problem ? 'admin-metric-problem' : undefined
+                        "
+                    >
+                        <td class="px-2 py-2.5">{{ row.label }}</td>
+                        <td
+                            class="w-1/3 px-2 py-2.5 font-semibold tabular-nums"
+                        >
+                            {{ row.value }}
+                        </td>
+                        <td class="px-2 py-2.5 text-right">
+                            <Link
+                                :href="row.href"
+                                class="inline-block rounded-md border bg-background px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                                :aria-label="`Open tab: ${row.label}`"
+                            >
+                                Open tab
+                            </Link>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
     </AdminLayout>
 </template>
