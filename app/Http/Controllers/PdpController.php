@@ -975,6 +975,39 @@ class PdpController extends Controller
         return Inertia::render('pdps/Template', ['template' => $this->templateView($tpl)]);
     }
 
+    /** GET /pdps/templates/new — Create Skill Template (moderators) */
+    public function createTemplatePage(Request $request)
+    {
+        abort_unless($request->user()?->is_moderator, Response::HTTP_FORBIDDEN);
+
+        return Inertia::render('pdps/TemplateEditor', ['template' => null]);
+    }
+
+    /** GET /pdps/templates/db-{id}/edit — Edit Skill Template (moderators) */
+    public function editTemplatePage(Request $request, string $key)
+    {
+        abort_unless($request->user()?->is_moderator, Response::HTTP_FORBIDDEN);
+        $tpl = PdpTemplate::query()->find((int) Str::after($key, 'db-'));
+        abort_unless($tpl, Response::HTTP_NOT_FOUND);
+        $data = (array) $tpl->data;
+        $p = (array) ($data['pdp'] ?? []);
+        $skills = array_values((array) ($data['skills'] ?? []));
+
+        return Inertia::render('pdps/TemplateEditor', ['template' => [
+            'key' => 'db-'.$tpl->id,
+            'title' => (string) ($p['title'] ?? $tpl->title ?? ''),
+            'description' => (string) ($p['description'] ?? $tpl->description ?? ''),
+            // The same fallback key as the copies in PDPs, so the link to them is kept
+            'skills' => array_map(fn ($sk, $idx) => [
+                'key' => (string) ($sk['key'] ?? ('idx-'.$idx)),
+                'skill' => (string) ($sk['skill'] ?? ''),
+                'description' => (string) ($sk['description'] ?? ''),
+                'why' => (string) ($sk['why'] ?? ''),
+                'criteria' => $sk['criteria'] ?? null,
+            ], $skills, array_keys($skills)),
+        ]]);
+    }
+
     /** A published template as the catalogue and its page show it */
     private function templateView(PdpTemplate $tpl): array
     {
@@ -1180,13 +1213,13 @@ class PdpController extends Controller
             'version' => ['nullable', 'integer'],
             'pdp' => ['required', 'array'],
             'pdp.title' => ['required', 'string', 'max:255'],
-            'pdp.description' => ['nullable', 'string'],
+            'pdp.description' => ['nullable', 'string', 'max:1000'],
             'pdp.priority' => ['nullable', 'in:Low,Medium,High'],
             'pdp.eta' => ['nullable', 'string', 'max:255'],
             'pdp.status' => ['nullable', 'in:Planned,In Progress,Done,Blocked'],
             'skills' => ['nullable', 'array'],
             'skills.*.skill' => ['required', 'string', 'max:255'],
-            'skills.*.description' => ['nullable', 'string'],
+            'skills.*.description' => ['nullable', 'string', 'max:1000'],
             'skills.*.why' => ['nullable', 'string', 'max:1000'],
             'skills.*.criteria' => ['nullable', 'string'],
             'skills.*.priority' => ['nullable', 'in:Low,Medium,High'],
@@ -1254,26 +1287,6 @@ class PdpController extends Controller
         return response()->json(['status' => 'ok']);
     }
 
-    // Get full template payload for editing (owner only)
-    public function getTemplate(Request $request, string $key)
-    {
-        // Only moderators can view full template payload
-        abort_unless($request->user() && $request->user()->is_moderator, Response::HTTP_FORBIDDEN);
-        abort_unless(Str::startsWith($key, 'db-'), Response::HTTP_NOT_FOUND);
-        $id = (int) Str::after($key, 'db-');
-        $tpl = PdpTemplate::query()->where('id', $id)->first();
-        abort_unless($tpl, Response::HTTP_NOT_FOUND);
-
-        return response()->json([
-            'key' => 'db-'.$tpl->id,
-            'id' => (int) $tpl->id,
-            'published' => (bool) $tpl->published,
-            'title' => (string) $tpl->title,
-            'description' => $tpl->description,
-            'data' => $tpl->data,
-        ]);
-    }
-
     // Update existing DB-backed template (owner only)
     public function updateTemplate(Request $request, string $key)
     {
@@ -1288,13 +1301,13 @@ class PdpController extends Controller
             'version' => ['nullable', 'integer'],
             'pdp' => ['required', 'array'],
             'pdp.title' => ['required', 'string', 'max:255'],
-            'pdp.description' => ['nullable', 'string'],
+            'pdp.description' => ['nullable', 'string', 'max:1000'],
             'pdp.priority' => ['nullable', 'in:Low,Medium,High'],
             'pdp.eta' => ['nullable', 'string', 'max:255'],
             'pdp.status' => ['nullable', 'in:Planned,In Progress,Done,Blocked'],
             'skills' => ['nullable', 'array'],
             'skills.*.skill' => ['required', 'string', 'max:255'],
-            'skills.*.description' => ['nullable', 'string'],
+            'skills.*.description' => ['nullable', 'string', 'max:1000'],
             'skills.*.why' => ['nullable', 'string', 'max:1000'],
             'skills.*.criteria' => ['nullable', 'string'],
             'skills.*.priority' => ['nullable', 'in:Low,Medium,High'],

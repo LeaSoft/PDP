@@ -10,6 +10,12 @@ const list = defineModel<EditorCriterion[]>({ required: true });
 const props = defineProps<{
     /** Asked before a criterion is removed (e.g. it has progress entries); false keeps it */
     beforeRemove?: (i: number) => boolean | Promise<boolean>;
+    /** A problem with the criteria, shown under them; empty criteria get a red border */
+    error?: string;
+    /** id for the error text (aria-describedby of the criteria) */
+    errorId?: string;
+    /** The error is about missing criteria: empty rows get a red border */
+    markEmpty?: boolean;
 }>();
 const root = ref<HTMLDivElement | null>(null);
 
@@ -84,8 +90,19 @@ const inputCls =
                         data-crit-text
                         type="text"
                         maxlength="1000"
-                        :class="inputCls"
+                        :class="[
+                            inputCls,
+                            props.error && props.markEmpty && !c.text.trim()
+                                ? 'border-destructive'
+                                : '',
+                        ]"
                         :aria-label="`Criterion ${i + 1}`"
+                        :aria-invalid="
+                            !!props.error && !!props.markEmpty && !c.text.trim()
+                        "
+                        :aria-describedby="
+                            props.error ? props.errorId : undefined
+                        "
                         placeholder="e.g. Built a Postman collection with environments for 1 project"
                         @paste="onPaste(i, $event)"
                     />
@@ -145,6 +162,16 @@ const inputCls =
                 </button>
             </li>
         </ol>
+        <p
+            v-if="props.error"
+            :id="props.errorId"
+            class="mt-1.5 text-xs text-destructive"
+            role="alert"
+            tabindex="-1"
+            data-field-error
+        >
+            {{ props.error }}
+        </p>
         <button
             type="button"
             class="mt-2 inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs hover:bg-muted"

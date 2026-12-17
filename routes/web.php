@@ -60,6 +60,13 @@ Route::get('pdps/templates', function () {
     return Inertia::render('pdps/Templates');
 })->middleware(['auth', 'verified'])->name('pdps.templates');
 
+// Create / Edit Skill Template pages (moderators)
+Route::get('pdps/templates/new', [PdpController::class, 'createTemplatePage'])
+    ->middleware(['auth', 'verified'])->name('pdps.templates.create');
+Route::get('pdps/templates/{key}/edit', [PdpController::class, 'editTemplatePage'])
+    ->where('key', 'db-[0-9]+')
+    ->middleware(['auth', 'verified'])->name('pdps.templates.edit');
+
 // A skill template's own page (read-only); "db-12", not "templates.json"
 Route::get('pdps/templates/{key}', [PdpController::class, 'showTemplate'])
     ->where('key', 'db-[0-9]+')
@@ -92,7 +99,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/pdps.shared.json', [PdpController::class, 'shared']);
     Route::get('/pdps/templates.json', [PdpController::class, 'templates']);
     Route::post('/pdps/templates.json', [PdpController::class, 'createTemplate']);
-    Route::get('/pdps/templates/{key}.json', [PdpController::class, 'getTemplate']);
     Route::put('/pdps/templates/{key}.json', [PdpController::class, 'updateTemplate']);
     Route::delete('/pdps/templates/{key}.json', [PdpController::class, 'deleteTemplate']);
     Route::post('/pdps/templates/{key}/assign.json', [PdpController::class, 'assignTemplate']);

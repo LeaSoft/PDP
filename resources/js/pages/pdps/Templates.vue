@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import AssignTemplateModal from '@/components/pdps/modals/AssignTemplateModal.vue';
-import CreateTemplateModal from '@/components/pdps/modals/CreateTemplateModal.vue';
-import EditTemplateModal from '@/components/pdps/modals/EditTemplateModal.vue';
 import { confirmDialog } from '@/composables/useConfirm';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -28,21 +26,8 @@ const isModerator = computed(() =>
 );
 
 // Modal state
-const showCreateModal = ref(false);
-const showEditModal = ref(false);
-const editingKey = ref<string | null>(null);
 const showAssignModal = ref(false);
 const assignTemplateKey = ref<string | null>(null);
-
-function openEdit(key: string) {
-    editingKey.value = key;
-    showEditModal.value = true;
-}
-
-function onEditModalUpdate(v: boolean) {
-    showEditModal.value = v;
-    if (!v) editingKey.value = null;
-}
 
 function openAssignModal(key: string) {
     assignTemplateKey.value = key;
@@ -132,14 +117,14 @@ const skillsText = (n: number) => `${n} ${n === 1 ? 'skill' : 'skills'}`;
     >
         <div class="flex flex-col gap-4 p-4 md:p-6">
             <div v-if="isModerator" class="flex justify-end">
-                <button
-                    type="button"
+                <Link
+                    href="/pdps/templates/new"
                     class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:opacity-90"
-                    @click="showCreateModal = true"
+                    data-test="create-template"
                 >
                     <Plus class="size-4" aria-hidden="true" /> Create Skill
                     Template
-                </button>
+                </Link>
             </div>
 
             <div v-if="loading" class="text-sm text-muted-foreground">
@@ -207,16 +192,15 @@ const skillsText = (n: number) => `${n} ${n === 1 ? 'skill' : 'skills'}`;
                             class="mt-4 flex items-center justify-between gap-2 border-t pt-3"
                         >
                             <div class="flex items-center gap-1">
-                                <button
+                                <Link
                                     v-if="isModerator"
-                                    type="button"
+                                    :href="`${templateHref(t.key)}/edit`"
                                     class="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                                     :aria-label="`Edit ${t.title}`"
                                     title="Edit template"
-                                    @click="openEdit(t.key)"
                                 >
                                     <Pencil class="size-4" aria-hidden="true" />
-                                </button>
+                                </Link>
                                 <button
                                     v-if="isModerator"
                                     type="button"
@@ -248,17 +232,6 @@ const skillsText = (n: number) => `${n} ${n === 1 ? 'skill' : 'skills'}`;
             </template>
         </div>
 
-        <CreateTemplateModal
-            :open="showCreateModal"
-            @update:open="showCreateModal = $event"
-            @saved="loadTemplates"
-        />
-        <EditTemplateModal
-            :open="showEditModal"
-            :template-key="editingKey"
-            @update:open="onEditModalUpdate"
-            @saved="loadTemplates"
-        />
         <AssignTemplateModal
             :open="showAssignModal"
             :template-key="assignTemplateKey"
