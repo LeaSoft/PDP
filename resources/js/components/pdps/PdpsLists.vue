@@ -3,11 +3,12 @@
 // (?tab=mine|mentees|drafts) and the session, so going back to the list from a
 // PDP page shows the same tab; an explicit ?tab= wins (the tour uses ?tab=first).
 import HelpTip from '@/components/common/HelpTip.vue';
+import CompletedToggle from '@/components/pdps/CompletedToggle.vue';
 import PdpCardDetails from '@/components/pdps/PdpCardDetails.vue';
 import WaitingApprovals from '@/components/pdps/WaitingApprovals.vue';
 import { initials } from '@/utils/initials';
 import { router } from '@inertiajs/vue3';
-import { Check, Lock, Pencil, Plus } from 'lucide-vue-next';
+import { Lock, Pencil, Plus } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
 export type Pdp = {
@@ -95,10 +96,28 @@ const sortedShared = computed(() =>
             Number(!!b.pending_count) - Number(!!a.pending_count),
     ),
 );
-// The "Completed · N" heading goes before the first closed PDP of a list
-const completedStarts = (list: Pdp[], i: number) =>
-    isClosed(list[i]) && (i === 0 || !isClosed(list[i - 1]));
 const closedCount = (list: Pdp[]) => list.filter(isClosed).length;
+const activeCount = (list: Pdp[]) => list.length - closedCount(list);
+// "Completed" (each tab its own) is folded until you open it, or come by the
+// dashboard's "Completed … · View" (/pdps?tab=…#completed)
+const completedOpen = ref({ mine: false, mentees: false });
+/** The active PDPs, then the closed ones (only when there are any) */
+const groups = (list: Pdp[]) => {
+    const closed = list.filter(isClosed);
+    return [
+        { closed: false, items: list.filter((p) => !isClosed(p)) },
+        ...(closed.length ? [{ closed: true, items: closed }] : []),
+    ];
+};
+/**
+ * The tour's "PDP card": the first card shown (the first active one, or the
+ * first closed one when Completed is open); null puts it on Completed
+ */
+const tourCardId = (list: Pdp[], t: 'mine' | 'mentees') =>
+    (
+        list.find((p) => !isClosed(p)) ??
+        (completedOpen.value[t] ? list.find(isClosed) : undefined)
+    )?.id ?? null;
 const entriesText = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
 
 const TABS: PdpTab[] = ['mine', 'mentees', 'drafts'];
@@ -135,7 +154,9 @@ function resolveFirst() {
     if (!wantFirst || props.loaded === false) return;
     wantFirst = false;
     tab.value =
-        !ownedPdps.value.length && props.sharedPdps.length ? 'mentees' : 'mine';
+        !activeCount(ownedPdps.value) && activeCount(props.sharedPdps)
+            ? 'mentees'
+            : 'mine';
 }
 watch(() => props.loaded, resolveFirst);
 // /pdps?tab=mine#completed or ?tab=mentees#completed (the dashboard's
@@ -143,6 +164,8 @@ watch(() => props.loaded, resolveFirst);
 // on the mentees tab once more when the waiting entries above it have loaded
 function scrollToCompleted() {
     if (window.location.hash !== '#completed' || props.loaded === false) return;
+    if (tab.value === 'mine' || tab.value === 'mentees')
+        completedOpen.value[tab.value] = true;
     nextTick(() =>
         document
             .getElementById('completed')
@@ -206,11 +229,16 @@ function followMoved() {
 watch(() => [props.pdps, props.sharedPdps], followMoved);
 
 const tabs = computed(() => [
-    { key: 'mine' as const, label: 'My PDPs', count: ownedPdps.value.length },
+    // The counts are of active PDPs; closed ones are under "Completed"
+    {
+        key: 'mine' as const,
+        label: 'My PDPs',
+        count: activeCount(ownedPdps.value),
+    },
     {
         key: 'mentees' as const,
         label: 'Mentees',
-        count: props.sharedPdps.length,
+        count: activeCount(props.sharedPdps),
     },
     { key: 'drafts' as const, label: 'Drafts', count: drafts.value.length },
 ]);
@@ -219,7 +247,8 @@ const personName = (u?: { id: number; name?: string; email: string } | null) =>
     !u ? '' : u.id === props.meId ? 'you' : u.name || u.email;
 
 function statusColor(status: string) {
-    if (status === 'Done') return 'bg-green-500';
+    // Done = closed: grey, as its "Closed" badge
+    if (status === 'Done') return 'bg-slate-300 dark:bg-slate-600';
     if (status === 'In Progress') return 'bg-blue-500';
     if (status === 'Blocked') return 'bg-red-500';
     return 'bg-slate-400';
@@ -310,116 +339,150 @@ function statusColor(status: string) {
             aria-labelledby="pdp-tab-mine"
         >
             <div v-if="ownedPdps.length" class="space-y-2">
-                <template v-for="(p, i) in ownedPdps" :key="p.id">
-                    <h3
-                        v-if="completedStarts(ownedPdps, i)"
-                        id="completed"
-                        class="flex scroll-mt-4 items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
-                        data-test="pdp-completed-mine"
+                <template
+                    v-for="g in groups(ownedPdps)"
+                    :key="g.closed ? 'closed' : 'active'"
+                >
+                    <p
+                        v-if="!g.closed && !g.items.length"
+                        class="text-sm text-muted-foreground"
                     >
-                        <Check class="size-3.5" aria-hidden="true" />
-                        Completed · {{ closedCount(ownedPdps) }}
-                    </h3>
-                    <div
-                        role="link"
-                        tabindex="0"
-                        :aria-label="`Open ${p.title}`"
-                        :data-tour="i === 0 ? 'pdp-card' : undefined"
-                        :data-test="`my-pdp-${p.id}`"
-                        class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
-                        :class="
-                            selectedPdpId === p.id
-                                ? 'border-primary/60 bg-primary/5'
-                                : 'border-border hover:border-foreground/25'
+                        No active PDPs.
+                    </p>
+                    <CompletedToggle
+                        v-if="g.closed"
+                        v-model:open="completedOpen.mine"
+                        :count="g.items.length"
+                        controls="completed-mine"
+                        :data-tour="
+                            tourCardId(ownedPdps, 'mine') == null
+                                ? 'pdp-card'
+                                : undefined
                         "
-                        @click="emit('selectPdp', p.id)"
-                        @keydown.enter.self.prevent="emit('selectPdp', p.id)"
+                        data-test="pdp-completed-mine"
+                    />
+                    <div
+                        v-if="!g.closed || completedOpen.mine"
+                        :id="g.closed ? 'completed-mine' : undefined"
+                        class="space-y-2"
                     >
-                        <!-- Status accent bar -->
                         <div
-                            class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
-                            :class="statusColor(p.status)"
-                        ></div>
+                            v-for="p in g.items"
+                            :key="p.id"
+                            role="link"
+                            tabindex="0"
+                            :aria-label="`Open ${p.title}`"
+                            :data-tour="
+                                p.id === tourCardId(ownedPdps, 'mine')
+                                    ? 'pdp-card'
+                                    : undefined
+                            "
+                            :data-test="`my-pdp-${p.id}`"
+                            class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
+                            :class="
+                                selectedPdpId === p.id
+                                    ? 'border-primary/60 bg-primary/5'
+                                    : 'border-border hover:border-foreground/25'
+                            "
+                            @click="emit('selectPdp', p.id)"
+                            @keydown.enter.self.prevent="
+                                emit('selectPdp', p.id)
+                            "
+                        >
+                            <!-- Status accent bar -->
+                            <div
+                                class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
+                                :class="statusColor(p.status)"
+                            ></div>
 
-                        <div class="flex items-start gap-2">
-                            <div class="min-w-0 flex-1">
-                                <div class="flex items-center gap-2">
-                                    <span
-                                        class="truncate font-semibold transition-colors group-hover:text-primary"
-                                        >{{ p.title }}</span
-                                    >
-                                    <!-- Unseen badges -->
-                                    <template
-                                        v-if="unseenByPdp && unseenByPdp[p.id]"
-                                    >
+                            <div class="flex items-start gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-2">
                                         <span
-                                            v-if="unseenByPdp[p.id].approved"
-                                            class="inline-flex items-center gap-1 rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] text-green-700 dark:bg-green-900/30 dark:text-green-300"
+                                            class="truncate font-semibold transition-colors group-hover:text-primary"
+                                            >{{ p.title }}</span
                                         >
-                                            <svg
-                                                xmlns="http://www.w3.org/2000/svg"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                                class="h-3 w-3"
+                                        <!-- Unseen badges -->
+                                        <template
+                                            v-if="
+                                                unseenByPdp && unseenByPdp[p.id]
+                                            "
+                                        >
+                                            <span
+                                                v-if="
+                                                    unseenByPdp[p.id].approved
+                                                "
+                                                class="inline-flex items-center gap-1 rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] text-green-700 dark:bg-green-900/30 dark:text-green-300"
                                             >
-                                                <path
-                                                    fill-rule="evenodd"
-                                                    d="M16.704 5.29a1 1 0 010 1.414l-7.5 7.5a1 1 0 01-1.414 0l-3-3a1 1 0 111.414-1.414l2.293 2.293 6.793-6.793a1 1 0 011.414 0z"
-                                                    clip-rule="evenodd"
-                                                />
-                                            </svg>
-                                            {{ unseenByPdp[p.id].approved }}
-                                        </span>
+                                                <svg
+                                                    xmlns="http://www.w3.org/2000/svg"
+                                                    viewBox="0 0 20 20"
+                                                    fill="currentColor"
+                                                    class="h-3 w-3"
+                                                >
+                                                    <path
+                                                        fill-rule="evenodd"
+                                                        d="M16.704 5.29a1 1 0 010 1.414l-7.5 7.5a1 1 0 01-1.414 0l-3-3a1 1 0 111.414-1.414l2.293 2.293 6.793-6.793a1 1 0 011.414 0z"
+                                                        clip-rule="evenodd"
+                                                    />
+                                                </svg>
+                                                {{ unseenByPdp[p.id].approved }}
+                                            </span>
+                                            <span
+                                                v-if="
+                                                    unseenByPdp[p.id].commented
+                                                "
+                                                class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                            >
+                                                <svg
+                                                    xmlns="http://www.w3.org/2000/svg"
+                                                    viewBox="0 0 20 20"
+                                                    fill="currentColor"
+                                                    class="h-3 w-3"
+                                                >
+                                                    <path
+                                                        d="M18 10c0 3.866-3.582 7-8 7a9.225 9.225 0 01-2.9-.46L4 17l.46-3.1A7.827 7.827 0 013 10c0-3.866 3.582-7 8-7s7 3.134 7 7z"
+                                                    />
+                                                </svg>
+                                                {{
+                                                    unseenByPdp[p.id].commented
+                                                }}
+                                            </span>
+                                        </template>
+                                    </div>
+                                    <PdpCardDetails :pdp="p" show-mentors>
                                         <span
-                                            v-if="unseenByPdp[p.id].commented"
-                                            class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                            v-if="p.returned_count"
+                                            class="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                                            :data-test="`returned-${p.id}`"
+                                            >{{
+                                                entriesText(p.returned_count)
+                                            }}
+                                            returned</span
                                         >
-                                            <svg
-                                                xmlns="http://www.w3.org/2000/svg"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                                class="h-3 w-3"
-                                            >
-                                                <path
-                                                    d="M18 10c0 3.866-3.582 7-8 7a9.225 9.225 0 01-2.9-.46L4 17l.46-3.1A7.827 7.827 0 013 10c0-3.866 3.582-7 8-7s7 3.134 7 7z"
-                                                />
-                                            </svg>
-                                            {{ unseenByPdp[p.id].commented }}
-                                        </span>
-                                    </template>
+                                        <span
+                                            v-if="p.waiting_count"
+                                            class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                            :data-test="`waiting-${p.id}`"
+                                            >{{
+                                                entriesText(p.waiting_count)
+                                            }}
+                                            waiting for approval</span
+                                        >
+                                    </PdpCardDetails>
                                 </div>
-                                <PdpCardDetails :pdp="p" show-mentors>
-                                    <span
-                                        v-if="p.returned_count"
-                                        class="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
-                                        :data-test="`returned-${p.id}`"
-                                        >{{
-                                            entriesText(p.returned_count)
-                                        }}
-                                        returned</span
-                                    >
-                                    <span
-                                        v-if="p.waiting_count"
-                                        class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
-                                        :data-test="`waiting-${p.id}`"
-                                        >{{
-                                            entriesText(p.waiting_count)
-                                        }}
-                                        waiting for approval</span
-                                    >
-                                </PdpCardDetails>
+                                <button
+                                    v-if="!isClosed(p)"
+                                    type="button"
+                                    class="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    :aria-label="`Edit ${p.title}`"
+                                    title="Edit PDP"
+                                    @click.stop="emit('openEditPdp', p)"
+                                    @keydown.enter.stop
+                                >
+                                    <Pencil class="size-4" aria-hidden="true" />
+                                </button>
                             </div>
-                            <button
-                                v-if="!isClosed(p)"
-                                type="button"
-                                class="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                                :aria-label="`Edit ${p.title}`"
-                                title="Edit PDP"
-                                @click.stop="emit('openEditPdp', p)"
-                                @keydown.enter.stop
-                            >
-                                <Pencil class="size-4" aria-hidden="true" />
-                            </button>
                         </div>
                     </div>
                 </template>
@@ -453,94 +516,123 @@ function statusColor(status: string) {
                 @loaded="scrollToCompleted"
             />
             <div v-if="sharedPdps.length" class="space-y-2">
-                <template v-for="(p, i) in sortedShared" :key="'s-' + p.id">
-                    <h3
-                        v-if="completedStarts(sortedShared, i)"
-                        id="completed"
-                        class="flex scroll-mt-4 items-center gap-1.5 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
-                        data-test="pdp-completed-mentees"
+                <template
+                    v-for="g in groups(sortedShared)"
+                    :key="g.closed ? 'closed' : 'active'"
+                >
+                    <p
+                        v-if="!g.closed && !g.items.length"
+                        class="text-sm text-muted-foreground"
                     >
-                        <Check class="size-3.5" aria-hidden="true" />
-                        Completed · {{ closedCount(sortedShared) }}
-                    </h3>
+                        No active PDPs.
+                    </p>
+                    <CompletedToggle
+                        v-if="g.closed"
+                        v-model:open="completedOpen.mentees"
+                        :count="g.items.length"
+                        controls="completed-mentees"
+                        :data-tour="
+                            tourCardId(sortedShared, 'mentees') == null
+                                ? 'pdp-card'
+                                : undefined
+                        "
+                        data-test="pdp-completed-mentees"
+                    />
                     <div
-                        role="link"
-                        tabindex="0"
-                        :aria-label="`Open ${p.user ? `${p.user.name || p.user.email}: ` : ''}${p.title}`"
-                        :data-tour="i === 0 ? 'pdp-card' : undefined"
-                        :data-test="`mentee-pdp-${p.id}`"
-                        class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
-                        :class="
-                            selectedPdpId === p.id
-                                ? 'border-primary/60 bg-primary/5'
-                                : p.pending_count
-                                  ? 'border-amber-300 bg-amber-50/40 hover:border-amber-400 dark:border-amber-700/70 dark:bg-amber-950/20'
-                                  : 'border-border hover:border-foreground/25'
-                        "
-                        @click="emit('selectPdpFromShared', p.id)"
-                        @keydown.enter.self.prevent="
-                            emit('selectPdpFromShared', p.id)
-                        "
+                        v-if="!g.closed || completedOpen.mentees"
+                        :id="g.closed ? 'completed-mentees' : undefined"
+                        class="space-y-2"
                     >
                         <div
-                            class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
-                            :class="statusColor(p.status)"
-                        ></div>
+                            v-for="p in g.items"
+                            :key="'s-' + p.id"
+                            role="link"
+                            tabindex="0"
+                            :aria-label="`Open ${p.user ? `${p.user.name || p.user.email}: ` : ''}${p.title}`"
+                            :data-tour="
+                                p.id === tourCardId(sortedShared, 'mentees')
+                                    ? 'pdp-card'
+                                    : undefined
+                            "
+                            :data-test="`mentee-pdp-${p.id}`"
+                            class="group relative w-full cursor-pointer overflow-hidden rounded-lg border bg-card py-3 pr-3 pl-4 text-left text-sm transition-colors"
+                            :class="
+                                selectedPdpId === p.id
+                                    ? 'border-primary/60 bg-primary/5'
+                                    : p.pending_count
+                                      ? 'border-amber-300 bg-amber-50/40 hover:border-amber-400 dark:border-amber-700/70 dark:bg-amber-950/20'
+                                      : 'border-border hover:border-foreground/25'
+                            "
+                            @click="emit('selectPdpFromShared', p.id)"
+                            @keydown.enter.self.prevent="
+                                emit('selectPdpFromShared', p.id)
+                            "
+                        >
+                            <div
+                                class="absolute top-0 left-0 h-full w-1 rounded-l-lg"
+                                :class="statusColor(p.status)"
+                            ></div>
 
-                        <div class="flex items-start gap-3">
-                            <span
-                                class="grid size-9 shrink-0 place-items-center rounded-full border bg-muted text-xs font-semibold"
-                                aria-hidden="true"
-                                >{{ initials(p.user ?? { email: '?' }) }}</span
-                            >
-                            <div class="min-w-0 flex-1">
-                                <div class="truncate">
-                                    <span
-                                        class="font-semibold"
-                                        :title="p.user?.email"
-                                        >{{
-                                            p.user
-                                                ? p.user.name || p.user.email
-                                                : 'Deleted user'
-                                        }}</span
-                                    ><span
-                                        v-if="p.owner_level"
-                                        class="text-xs text-muted-foreground"
-                                    >
-                                        · {{ p.owner_level }}</span
-                                    >
-                                </div>
-                                <div
-                                    class="truncate text-sm font-medium text-muted-foreground transition-colors group-hover:text-primary"
+                            <div class="flex items-start gap-3">
+                                <span
+                                    class="grid size-9 shrink-0 place-items-center rounded-full border bg-muted text-xs font-semibold"
+                                    aria-hidden="true"
+                                    >{{
+                                        initials(p.user ?? { email: '?' })
+                                    }}</span
                                 >
-                                    {{ p.title }}
-                                </div>
-                                <PdpCardDetails :pdp="p">
-                                    <button
-                                        v-if="p.pending_count"
-                                        type="button"
-                                        class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/60"
-                                        :title="`Open the ${p.pending_count === 1 ? 'entry' : 'first entry'} waiting for your approval`"
-                                        :data-test="`approve-${p.id}`"
-                                        @click.stop="emit('openApproval', p)"
-                                        @keydown.enter.stop
+                                <div class="min-w-0 flex-1">
+                                    <div class="truncate">
+                                        <span
+                                            class="font-semibold"
+                                            :title="p.user?.email"
+                                            >{{
+                                                p.user
+                                                    ? p.user.name ||
+                                                      p.user.email
+                                                    : 'Deleted user'
+                                            }}</span
+                                        ><span
+                                            v-if="p.owner_level"
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            · {{ p.owner_level }}</span
+                                        >
+                                    </div>
+                                    <div
+                                        class="truncate text-sm font-medium text-muted-foreground transition-colors group-hover:text-primary"
                                     >
-                                        {{ entriesText(p.pending_count) }}
-                                        waiting for approval →
-                                    </button>
-                                </PdpCardDetails>
+                                        {{ p.title }}
+                                    </div>
+                                    <PdpCardDetails :pdp="p">
+                                        <button
+                                            v-if="p.pending_count"
+                                            type="button"
+                                            class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                                            :title="`Open the ${p.pending_count === 1 ? 'entry' : 'first entry'} waiting for your approval`"
+                                            :data-test="`approve-${p.id}`"
+                                            @click.stop="
+                                                emit('openApproval', p)
+                                            "
+                                            @keydown.enter.stop
+                                        >
+                                            {{ entriesText(p.pending_count) }}
+                                            waiting for approval →
+                                        </button>
+                                    </PdpCardDetails>
+                                </div>
+                                <button
+                                    v-if="!isClosed(p)"
+                                    type="button"
+                                    class="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    :aria-label="`Edit ${p.title}`"
+                                    title="Edit PDP"
+                                    @click.stop="emit('openEditPdp', p)"
+                                    @keydown.enter.stop
+                                >
+                                    <Pencil class="size-4" aria-hidden="true" />
+                                </button>
                             </div>
-                            <button
-                                v-if="!isClosed(p)"
-                                type="button"
-                                class="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                                :aria-label="`Edit ${p.title}`"
-                                title="Edit PDP"
-                                @click.stop="emit('openEditPdp', p)"
-                                @keydown.enter.stop
-                            >
-                                <Pencil class="size-4" aria-hidden="true" />
-                            </button>
                         </div>
                     </div>
                 </template>
