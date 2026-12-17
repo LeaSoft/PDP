@@ -40,7 +40,7 @@ function isTabActive(href: string): boolean {
     >
         <div class="space-y-4 p-4 md:p-6">
             <nav
-                class="inline-flex w-full flex-wrap gap-2 rounded-lg border border-border/70 bg-muted/20 p-1 dark:border-border/60 dark:bg-muted/10"
+                class="inline-flex flex-wrap gap-1 rounded-lg border border-border/70 bg-muted/20 p-1 dark:border-border/60 dark:bg-muted/10"
             >
                 <Link
                     v-for="tab in tabs"
