@@ -20,6 +20,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
 
 class PdpController extends Controller
 {
@@ -957,28 +958,46 @@ class PdpController extends Controller
         $list = [];
         $db = PdpTemplate::query()->where('published', true)->orderByDesc('created_at')->get();
         foreach ($db as $tpl) {
-            $data = (array) $tpl->data;
-            $p = (array) ($data['pdp'] ?? []);
-            $skills = array_values((array) ($data['skills'] ?? []));
-            $list[] = [
-                'key' => 'db-'.$tpl->id,
-                'title' => $p['title'] ?? ($tpl->title ?: 'Template'),
-                'description' => $p['description'] ?? $tpl->description,
-                'priority' => (string) ($p['priority'] ?? 'Medium'),
-                'status' => (string) ($p['status'] ?? 'Planned'),
-                'skills_count' => count($skills),
-                // For "View skills" on the Create PDP page; keys match what store() copies
-                'skills' => array_map(fn ($sk, $idx) => [
-                    'key' => (string) ($sk['key'] ?? ('idx-'.$idx)),
-                    'skill' => (string) ($sk['skill'] ?? ''),
-                    'description' => $sk['description'] ?? null,
-                    'why' => $sk['why'] ?? null,
-                    'criteria' => $sk['criteria'] ?? null,
-                ], $skills, array_keys($skills)),
-            ];
+            $list[] = $this->templateView($tpl);
         }
 
         return response()->json($list);
+    }
+
+    /** GET /pdps/templates/db-{id}: a published template's page, read-only */
+    public function showTemplate(string $key)
+    {
+        $tpl = PdpTemplate::query()
+            ->where('published', true)
+            ->find((int) Str::after($key, 'db-'));
+        abort_unless($tpl, Response::HTTP_NOT_FOUND);
+
+        return Inertia::render('pdps/Template', ['template' => $this->templateView($tpl)]);
+    }
+
+    /** A published template as the catalogue and its page show it */
+    private function templateView(PdpTemplate $tpl): array
+    {
+        $data = (array) $tpl->data;
+        $p = (array) ($data['pdp'] ?? []);
+        $skills = array_values((array) ($data['skills'] ?? []));
+
+        return [
+            'key' => 'db-'.$tpl->id,
+            'title' => $p['title'] ?? ($tpl->title ?: 'Template'),
+            'description' => $p['description'] ?? $tpl->description,
+            'priority' => (string) ($p['priority'] ?? 'Medium'),
+            'status' => (string) ($p['status'] ?? 'Planned'),
+            'skills_count' => count($skills),
+            // For "View skills" on the Create PDP page; keys match what store() copies
+            'skills' => array_map(fn ($sk, $idx) => [
+                'key' => (string) ($sk['key'] ?? ('idx-'.$idx)),
+                'skill' => (string) ($sk['skill'] ?? ''),
+                'description' => $sk['description'] ?? null,
+                'why' => $sk['why'] ?? null,
+                'criteria' => $sk['criteria'] ?? null,
+            ], $skills, array_keys($skills)),
+        ];
     }
 
     // Assign a template to current user: creates a new PDP with skills. Only DB-backed templates are supported.

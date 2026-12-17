@@ -60,6 +60,11 @@ Route::get('pdps/templates', function () {
     return Inertia::render('pdps/Templates');
 })->middleware(['auth', 'verified'])->name('pdps.templates');
 
+// A skill template's own page (read-only); "db-12", not "templates.json"
+Route::get('pdps/templates/{key}', [PdpController::class, 'showTemplate'])
+    ->where('key', 'db-[0-9]+')
+    ->middleware(['auth', 'verified'])->name('pdps.templates.show');
+
 // PDP page: one PDP with its Skills and Progress & Annex tabs.
 // Access is checked by the JSON endpoints the page loads.
 Route::get('pdps/{pdp}', function (int $pdp) {
