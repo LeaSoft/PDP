@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AdminActionLog;
 use App\Models\User;
+use App\Services\ProfessionalLevelService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -66,17 +67,23 @@ class AdminUsersController extends Controller
             ->mergeBindings($base)
             ->count();
 
-        $rows = $base
+        $found = $base
             ->orderBy($orderExpr, $sortDir)
             ->forPage($page, $perPage)
-            ->get()
-            ->map(function ($r) {
+            ->get();
+        // The current level worked out live (starting level + closed skills + the
+        // adjustment), not the last one saved
+        $current = app(ProfessionalLevelService::class)->currentKeysFor(
+            User::query()->whereIn('id', $found->pluck('user_id')->all())->get(['id', 'pro_level_key', 'level_adjustment'])
+        );
+        $rows = $found
+            ->map(function ($r) use ($current) {
                 return [
                     'user_id' => (int) $r->user_id,
                     'name' => (string) $r->name,
                     'email' => (string) $r->email,
                     'pro_level_key' => $r->pro_level_key !== null ? (string) $r->pro_level_key : null,
-                    'current_level_key' => $r->current_level_key !== null ? (string) $r->current_level_key : null,
+                    'current_level_key' => $current[(int) $r->user_id] ?? ($r->current_level_key !== null ? (string) $r->current_level_key : null),
                     'super_admin' => (bool) $r->super_admin,
                     'is_moderator' => (bool) $r->is_moderator,
                     'google_linked' => (bool) $r->google_linked,

@@ -301,7 +301,7 @@ class PdpController extends Controller
         $includeMe = $request->boolean('include_me');
 
         $query = User::query()
-            ->select('id', 'name', 'email', 'pro_level_key')
+            ->select('id', 'name', 'email', 'pro_level_key', 'level_adjustment')
             ->when(! $includeMe, fn ($w) => $w->whereKeyNot($me->id))
             ->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$me->id])
             ->orderBy('name');

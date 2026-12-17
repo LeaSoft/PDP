@@ -164,6 +164,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Moderator or Super Admin can adjust level for any user (keep verified requirement)
     Route::put('/users/{user}/pro-level.json', [UserProfessionalLevelController::class, 'setForUser']);
+    // ...or set their current level by hand (Admin panel → Users)
+    Route::put('/users/{user}/current-level.json', [UserProfessionalLevelController::class, 'setCurrentForUser']);
     Route::get('/users/levels', [UserLevelsController::class, 'page']);
     Route::get('/users/levels.json', [UserLevelsController::class, 'index']);
 

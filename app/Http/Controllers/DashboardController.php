@@ -129,7 +129,7 @@ class DashboardController extends Controller
             ->whereHas('curators', fn ($q) => $q->where('users.id', $me))
             ->where('user_id', '!=', $me)
             ->published()
-            ->with(['user:id,name,email,pro_level_key', 'skills:id,pdp_id,skill,criteria'])
+            ->with(['user:id,name,email,pro_level_key,level_adjustment', 'skills:id,pdp_id,skill,criteria'])
             ->orderBy('title')
             ->get();
         $approved = $this->approvedCriteria($pdps);

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\ProfessionalLevelService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -47,14 +48,16 @@ class UserLevelsController extends Controller
             ->orderBy('name')
             ->orderBy('id')
             ->forPage($page, $perPage)
-            ->get(['id', 'name', 'email', 'pro_level_key', 'current_level_key'])
-            ->map(fn (User $u) => [
-                'user_id' => (int) $u->id,
-                'name' => (string) $u->name,
-                'email' => (string) $u->email,
-                'pro_level_key' => $u->pro_level_key !== null ? (string) $u->pro_level_key : null,
-                'current_level_key' => $u->current_level_key !== null ? (string) $u->current_level_key : null,
-            ]);
+            ->get(['id', 'name', 'email', 'pro_level_key', 'current_level_key', 'level_adjustment']);
+        // Worked out live (starting level + closed skills + adjustment), as in Admin → Users
+        $current = app(ProfessionalLevelService::class)->currentKeysFor($rows);
+        $rows = $rows->map(fn (User $u) => [
+            'user_id' => (int) $u->id,
+            'name' => (string) $u->name,
+            'email' => (string) $u->email,
+            'pro_level_key' => $u->pro_level_key !== null ? (string) $u->pro_level_key : null,
+            'current_level_key' => $current[$u->id] ?? ($u->current_level_key !== null ? (string) $u->current_level_key : null),
+        ]);
 
         return response()->json([
             'data' => $rows,

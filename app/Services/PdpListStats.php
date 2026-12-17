@@ -54,7 +54,7 @@ class PdpListStats
 
         $titles = $ownerLevel ? $this->levels->currentTitlesFor(User::query()
             ->whereIn('id', $pdps->pluck('user_id')->filter()->unique()->all())
-            ->get(['id', 'pro_level_key'])) : [];
+            ->get(['id', 'pro_level_key', 'level_adjustment'])) : [];
 
         foreach ($pdps as $pdp) {
             $total = 0;
