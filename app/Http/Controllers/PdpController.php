@@ -10,11 +10,9 @@ use App\Models\User;
 use App\Services\NotificationService;
 use App\Services\PdpListStats;
 use App\Services\PdpSkillService;
-use App\Services\PdpTemplateSyncService;
 use App\Services\ProfessionalLevelService;
 use App\Support\BlockedStatus;
 use App\Support\CriterionLinks;
-use App\Support\ProgressFiles;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -1272,21 +1270,6 @@ class PdpController extends Controller
         ], Response::HTTP_CREATED);
     }
 
-    // Trigger synchronization of a DB-backed template across all non-finalized PDPs.
-    public function syncTemplate(Request $request, string $key)
-    {
-        // Only moderators can trigger sync
-        abort_unless($request->user() && $request->user()->is_moderator, Response::HTTP_FORBIDDEN);
-        abort_unless(Str::startsWith($key, 'db-'), Response::HTTP_NOT_FOUND);
-        $id = (int) Str::after($key, 'db-');
-        $tpl = PdpTemplate::query()->where('id', $id)->first();
-        abort_unless($tpl, Response::HTTP_NOT_FOUND);
-
-        app(PdpTemplateSyncService::class)->sync($tpl);
-
-        return response()->json(['status' => 'ok']);
-    }
-
     // Update existing DB-backed template (owner only)
     public function updateTemplate(Request $request, string $key)
     {
@@ -1352,23 +1335,18 @@ class PdpController extends Controller
             'data' => $payload,
         ]);
 
-        // Auto-sync all linked, non-finalized PDPs right after template update
-        // This will:
-        // - update existing skills' fields (including criteria) unless they were manually overridden
-        // - add newly added skills
-        // - remove skills deleted from the template if they were not manually overridden
-        app(PdpTemplateSyncService::class)->sync($tpl);
+        // PDPs already made from the template keep their skills as they are: the
+        // changes apply to PDPs created (and skills added) afterwards
 
         return response()->json([
             'key' => 'db-'.$tpl->id,
             'id' => (int) $tpl->id,
             'title' => (string) $tpl->title,
             'skills_count' => count($skills),
-            'synced' => true,
         ]);
     }
 
-    // Delete template (owner only) and prune related PDP links/skills
+    // Delete a template (moderators). PDPs keep the skills added from it
     public function deleteTemplate(Request $request, string $key)
     {
         // Only moderators can delete templates
@@ -1378,22 +1356,22 @@ class PdpController extends Controller
         $tpl = PdpTemplate::query()->where('id', $id)->first();
         abort_unless($tpl, Response::HTTP_NOT_FOUND);
 
-        // Collect all template skill keys
-        $data = (array) $tpl->data;
-        $skills = (array) ($data['skills'] ?? []);
+        // Skills already added to PDPs from this template stay there, with their
+        // progress, as ordinary skills: their link to the template goes (a key no
+        // other template has), so nothing takes them for another template's skill
         $keys = [];
-        foreach ($skills as $idx => $s) {
+        foreach (array_values((array) (((array) $tpl->data)['skills'] ?? [])) as $idx => $s) {
             $keys[] = (string) ($s['key'] ?? ('idx-'.$idx));
         }
-
-        // Remove PDP skills that originated from this template (but keep manual overrides)
-        if (! empty($keys)) {
-            $doomed = PdpSkill::query()
-                ->whereIn('template_skill_key', $keys)
-                ->where('is_manual_override', false);
-            $paths = ProgressFiles::paths('skill', (clone $doomed)->pluck('id')->all());
-            $doomed->delete();
-            ProgressFiles::remove($paths);
+        $elsewhere = [];
+        foreach (PdpTemplate::query()->where('id', '!=', $tpl->id)->get(['id', 'data']) as $other) {
+            foreach (array_values((array) (((array) $other->data)['skills'] ?? [])) as $idx => $s) {
+                $elsewhere[(string) ($s['key'] ?? ('idx-'.$idx))] = true;
+            }
+        }
+        $orphaned = array_values(array_filter(array_unique($keys), fn ($k) => ! isset($elsewhere[$k])));
+        if ($orphaned) {
+            PdpSkill::query()->whereIn('template_skill_key', $orphaned)->update(['template_skill_key' => null]);
         }
 
         // Detach pdps from this template

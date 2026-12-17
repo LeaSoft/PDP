@@ -53,7 +53,6 @@ class LogActivity
         'PdpController@createTemplate' => 'Created a template',
         'PdpController@updateTemplate' => 'Edited a template',
         'PdpController@deleteTemplate' => 'Deleted a template',
-        'PdpController@syncTemplate' => 'Synced a template',
         'AdminUsersController@updateRoles' => 'Changed roles',
         'AdminCuratorsController@nudge' => 'Nudged a mentor',
         'UserProfessionalLevelController@setForUser' => 'Set a user’s level',

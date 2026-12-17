@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Pdps;
 
-use App\Models\Pdp;
 use App\Models\PdpSkill;
 use App\Models\PdpTemplate;
 use App\Models\User;
@@ -82,42 +81,5 @@ class TemplateWhyAndLinksTest extends TestCase
         $items = json_decode($skill->fresh()->criteria, true);
         $this->assertTrue($items[0]['done']);
         $this->assertSame('https://learning.postman.com/docs/environments', $items[0]['links'][0]['url']);
-    }
-
-    public function test_template_update_syncs_why_and_links_keeping_progress(): void
-    {
-        $mod = $this->moderator();
-        $tpl = $this->createTemplate($mod);
-        $pdp = Pdp::create(['user_id' => $mod->id, 'title' => 'P', 'priority' => 'Low', 'status' => 'Planned', 'template_id' => $tpl->id]);
-        $key = $tpl->data['skills'][0]['key'];
-        $skill = PdpSkill::create([
-            'pdp_id' => $pdp->id,
-            'skill' => 'API Testing with Postman',
-            'criteria' => json_encode([['text' => 'Built a Postman collection', 'done' => true, 'comment' => 'done']]),
-            'priority' => 'Medium',
-            'status' => 'In Progress',
-            'template_skill_key' => $key,
-        ]);
-
-        $this->actingAs($mod)->putJson("/pdps/templates/db-{$tpl->id}.json", [
-            'pdp' => ['title' => 'Middle QA/QC Hard Skills'],
-            'skills' => [[
-                'key' => $key,
-                'skill' => 'API Testing with Postman',
-                'why' => 'Saves the team time.',
-                'criteria' => json_encode([
-                    ['text' => 'Built a Postman collection', 'links' => [['title' => '', 'url' => 'https://wiki.example.com/postman']]],
-                ]),
-            ]],
-        ])->assertOk();
-
-        $skill->refresh();
-        $this->assertSame('Saves the team time.', $skill->why);
-        $this->assertSame([[
-            'text' => 'Built a Postman collection',
-            'done' => true,
-            'comment' => 'done',
-            'links' => [['title' => '', 'url' => 'https://wiki.example.com/postman']],
-        ]], json_decode($skill->criteria, true));
     }
 }
