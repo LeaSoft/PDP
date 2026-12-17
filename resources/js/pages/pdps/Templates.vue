@@ -2,11 +2,13 @@
 import AssignTemplateModal from '@/components/pdps/modals/AssignTemplateModal.vue';
 import CreateTemplateModal from '@/components/pdps/modals/CreateTemplateModal.vue';
 import EditTemplateModal from '@/components/pdps/modals/EditTemplateModal.vue';
+import { confirmDialog } from '@/composables/useConfirm';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { fetchJson } from '@/lib/csrf';
-import { Head, usePage } from '@inertiajs/vue3';
-import { computed, onMounted, ref } from 'vue';
+import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Pencil, Plus, Trash2 } from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 
 interface TemplateItem {
     key: string;
@@ -52,11 +54,17 @@ function onAssignModalUpdate(v: boolean) {
     if (!v) assignTemplateKey.value = null;
 }
 
-async function onDeleteTemplate(key: string) {
-    const ok = window.confirm(
-        'Видалити цей шаблон?\n\nБуде також видалено пов\u2019язані скіли у всіх PDP (окрім тих, що були змінені вручну). Це дію не можна скасувати.',
+async function onDeleteTemplate(t: TemplateItem) {
+    const ok = await confirmDialog(
+        `“${t.title}” is deleted, and so are its skills in all PDPs (except those changed by hand). This can’t be undone.`,
+        {
+            title: 'Delete template?',
+            confirmLabel: 'Delete',
+            danger: true,
+        },
     );
     if (!ok) return;
+    const key = t.key;
     try {
         await fetchJson(`/pdps/templates/${encodeURIComponent(key)}.json`, {
             method: 'DELETE',
@@ -72,6 +80,9 @@ async function loadTemplates() {
     loading.value = true;
     try {
         templates.value = await fetchJson('/pdps/templates.json');
+        loading.value = false;
+        await nextTick();
+        measure();
     } catch (e: any) {
         notifyError('Failed to load templates: ' + (e?.message || 'Error'));
     } finally {
@@ -80,91 +91,161 @@ async function loadTemplates() {
 }
 
 onMounted(loadTemplates);
+
+// A long description is clamped to 6 lines; "Read more" (shown only when the text
+// is cut off, measured after render and on resize) opens it in the card
+const expanded = ref<string[]>([]);
+const clamped = ref<string[]>([]);
+const descEls = new Map<string, HTMLElement>();
+const setDescEl = (key: string, el: unknown) => {
+    if (el instanceof HTMLElement) descEls.set(key, el);
+    else descEls.delete(key);
+};
+function measure() {
+    clamped.value = [...descEls]
+        .filter(
+            ([key, el]) =>
+                !expanded.value.includes(key) &&
+                el.scrollHeight > el.clientHeight + 1,
+        )
+        .map(([key]) => key);
+}
+onMounted(() => window.addEventListener('resize', measure));
+onBeforeUnmount(() => window.removeEventListener('resize', measure));
+const toggleExpanded = (key: string) => {
+    expanded.value = expanded.value.includes(key)
+        ? expanded.value.filter((k) => k !== key)
+        : [...expanded.value, key];
+    // Folded again: is it still cut off?
+    nextTick(measure);
+};
+const templateHref = (key: string) =>
+    `/pdps/templates/${encodeURIComponent(key)}`;
+const skillsText = (n: number) => `${n} ${n === 1 ? 'skill' : 'skills'}`;
 </script>
 
 <template>
     <Head title="Skill Templates" />
     <AppLayout
         title="Skill Templates"
-        description="Skill template catalogue. Add the necessary skills to your PDP, edit or delete templates."
+        description="Ready-made sets of skills. Add a template to your PDP, or create, edit and delete templates."
     >
-        <div class="flex flex-col gap-6 rounded-xl p-4 md:p-6">
-            <div
-                class="rounded-xl border border-sidebar-border/70 p-5 shadow-sm dark:border-sidebar-border"
-            >
-                <div class="mb-5 flex items-center justify-between">
-                    <h2 class="text-base font-semibold">Skill Templates</h2>
-                    <button
-                        v-if="isModerator"
-                        class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-sm hover:opacity-90"
-                        @click="showCreateModal = true"
-                    >
-                        + Create Skill Template
-                    </button>
-                </div>
+        <div class="flex flex-col gap-4 p-4 md:p-6">
+            <div v-if="isModerator" class="flex justify-end">
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:opacity-90"
+                    @click="showCreateModal = true"
+                >
+                    <Plus class="size-4" aria-hidden="true" /> Create Skill
+                    Template
+                </button>
+            </div>
 
-                <div v-if="loading" class="text-sm text-muted-foreground">
-                    Loading…
-                </div>
-                <div v-else>
-                    <div
-                        v-if="templates.length"
-                        data-tour="templates"
-                        class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+            <div v-if="loading" class="text-sm text-muted-foreground">
+                Loading…
+            </div>
+            <template v-else>
+                <ul
+                    v-if="templates.length"
+                    data-tour="templates"
+                    class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+                >
+                    <li
+                        v-for="t in templates"
+                        :key="t.key"
+                        class="flex flex-col rounded-xl border bg-card p-4"
+                        :data-test="`template-${t.key}`"
                     >
-                        <div
-                            v-for="t in templates"
-                            :key="t.key"
-                            class="flex flex-col rounded-xl border p-4 transition hover:bg-muted/30"
-                        >
-                            <!-- Card body -->
-                            <div class="flex-1">
-                                <div class="mb-1 font-semibold">{{ t.title }}</div>
+                        <div class="flex-1">
+                            <Link
+                                :href="templateHref(t.key)"
+                                class="font-semibold hover:text-primary hover:underline"
+                                >{{ t.title }}</Link
+                            >
+                            <div class="mt-1.5">
+                                <span
+                                    class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                >
+                                    {{ skillsText(t.skills_count) }}
+                                </span>
+                            </div>
+                            <template v-if="t.description">
                                 <p
-                                    v-if="t.description"
-                                    class="mb-2 line-clamp-2 text-xs text-muted-foreground"
+                                    :id="`tpl-desc-${t.key}`"
+                                    :ref="(el) => setDescEl(t.key, el)"
+                                    class="mt-2 text-sm whitespace-pre-line text-muted-foreground"
+                                    :class="
+                                        expanded.includes(t.key)
+                                            ? ''
+                                            : 'line-clamp-6'
+                                    "
                                 >
                                     {{ t.description }}
                                 </p>
-                                <div class="flex flex-wrap items-center gap-1.5">
-                                    <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                        {{ t.skills_count }} skills
-                                    </span>
-                                </div>
-                            </div>
-
-                            <!-- Card actions -->
-                            <div class="mt-4 flex items-center justify-between border-t pt-3">
-                                <div class="flex items-center gap-3">
-                                    <button
-                                        v-if="isModerator"
-                                        class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                                        @click="openEdit(t.key)"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        v-if="isModerator"
-                                        class="text-xs text-destructive underline-offset-2 hover:underline"
-                                        @click="onDeleteTemplate(t.key)"
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
                                 <button
-                                    class="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-sm hover:opacity-90"
-                                    @click="openAssignModal(t.key)"
+                                    v-if="
+                                        clamped.includes(t.key) ||
+                                        expanded.includes(t.key)
+                                    "
+                                    type="button"
+                                    class="mt-1 text-sm font-medium text-primary hover:underline"
+                                    :aria-expanded="expanded.includes(t.key)"
+                                    :aria-controls="`tpl-desc-${t.key}`"
+                                    @click="toggleExpanded(t.key)"
                                 >
-                                    Add to my PDP
+                                    {{
+                                        expanded.includes(t.key)
+                                            ? 'Show less'
+                                            : 'Read more'
+                                    }}
+                                </button>
+                            </template>
+                        </div>
+
+                        <div
+                            class="mt-4 flex items-center justify-between gap-2 border-t pt-3"
+                        >
+                            <div class="flex items-center gap-1">
+                                <button
+                                    v-if="isModerator"
+                                    type="button"
+                                    class="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    :aria-label="`Edit ${t.title}`"
+                                    title="Edit template"
+                                    @click="openEdit(t.key)"
+                                >
+                                    <Pencil class="size-4" aria-hidden="true" />
+                                </button>
+                                <button
+                                    v-if="isModerator"
+                                    type="button"
+                                    class="grid size-8 place-items-center rounded-md text-destructive hover:bg-destructive/10"
+                                    :aria-label="`Delete ${t.title}`"
+                                    title="Delete template"
+                                    @click="onDeleteTemplate(t)"
+                                >
+                                    <Trash2 class="size-4" aria-hidden="true" />
                                 </button>
                             </div>
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm hover:opacity-90"
+                                @click="openAssignModal(t.key)"
+                            >
+                                <Plus class="size-4" aria-hidden="true" /> Add
+                                to My PDP
+                            </button>
                         </div>
-                    </div>
-                    <p v-else class="text-sm text-muted-foreground">
-                        No templates yet.
-                    </p>
-                </div>
-            </div>
+                    </li>
+                </ul>
+                <p
+                    v-else
+                    class="rounded-lg border bg-card px-6 py-8 text-center text-sm text-muted-foreground"
+                >
+                    No templates yet.
+                </p>
+            </template>
         </div>
 
         <CreateTemplateModal
