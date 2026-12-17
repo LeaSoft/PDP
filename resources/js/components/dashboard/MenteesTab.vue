@@ -99,7 +99,28 @@ const approvalLink = (p: MenteePdp) =>
         ? `/pdps/${p.id}?skill=${p.first_waiting.skill_id}&criterion=${p.first_waiting.criterion_index}`
         : `/pdps/${p.id}?tab=annex`;
 
-// "My mentees": one row per person, over all of their PDPs you mentor
+/** What a row needs to be ranked by urgency */
+type Urgency = {
+    waiting: number;
+    overdue: boolean;
+    oldest: string | null;
+    name: string;
+};
+// ISO dates, the older first; none goes last
+const olderFirst = (a: string | null, b: string | null) =>
+    a === b ? 0 : !a ? 1 : !b ? -1 : Date.parse(a) - Date.parse(b);
+// Most urgent first, as in the prototype: more entries waiting for you, then an
+// overdue PDP, then the longest wait; the rest by name
+const byUrgency = (a: Urgency, b: Urgency) =>
+    b.waiting - a.waiting ||
+    Number(b.overdue) - Number(a.overdue) ||
+    olderFirst(a.oldest, b.oldest) ||
+    a.name.localeCompare(b.name);
+const earliest = (dates: (string | null)[]) =>
+    dates.filter((d): d is string => !!d).sort(olderFirst)[0] ?? null;
+
+// "My mentees": one row per person, over all of their PDPs you mentor, most
+// urgent first
 const mentees = computed(() => {
     const byOwner = new Map<
         number,
@@ -123,7 +144,25 @@ const mentees = computed(() => {
     }
     return [...byOwner.values()]
         .map((m) => {
+            // The row opens the most urgent of their PDPs (the titles keep the
+            // server's order by title)
             const pdps = m.pdps;
+            const target = [...pdps].sort((a, b) =>
+                byUrgency(
+                    {
+                        waiting: a.waiting,
+                        overdue: isOverdue(a),
+                        oldest: a.oldest_waiting_at,
+                        name: a.title,
+                    },
+                    {
+                        waiting: b.waiting,
+                        overdue: isOverdue(b),
+                        oldest: b.oldest_waiting_at,
+                        name: b.title,
+                    },
+                ),
+            );
             const total = pdps.reduce((n, p) => n + p.total, 0);
             const closed = pdps.reduce((n, p) => n + p.closed, 0);
             const last = pdps
@@ -134,13 +173,15 @@ const mentees = computed(() => {
             return {
                 ...m,
                 pdps,
+                target: target[0]!,
                 percent: pct(closed, total),
                 waiting: pdps.reduce((n, p) => n + p.waiting, 0),
                 overdue: pdps.some(isOverdue),
+                oldest: earliest(pdps.map((p) => p.oldest_waiting_at)),
                 last: last ?? null,
             };
         })
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(byUrgency);
 });
 </script>
 
@@ -373,7 +414,11 @@ const mentees = computed(() => {
                     <ul v-if="mentees.length" class="divide-y">
                         <li v-for="m in mentees" :key="m.id">
                             <Link
-                                :href="`/pdps/${m.pdps[0].id}`"
+                                :href="
+                                    m.target.waiting
+                                        ? approvalLink(m.target)
+                                        : `/pdps/${m.target.id}`
+                                "
                                 class="flex items-center gap-3 py-3 hover:bg-muted/30"
                                 :data-test="`mentee-${m.id}`"
                             >
