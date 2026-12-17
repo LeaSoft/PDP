@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// A PDP List card's details: status (and why it is blocked), priority, ETA (red
-// when overdue), skills and mentors, then the "N / M criteria" bar and the
+// A PDP List card's details: status (and why it is blocked), priority (a closed
+// PDP: when and by whom it was closed), ETA (red when overdue), skills and mentors, then the "N / M criteria" bar and the
 // counters the caller puts in the slot.
 import type { Pdp } from '@/components/pdps/PdpsLists.vue';
+import { formatKyivDate } from '@/utils/date';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { statusBadgeClass } from '@/utils/status';
 import { computed } from 'vue';
@@ -50,7 +51,14 @@ const badgeClass = computed(() =>
             data-test="pdp-card-blocked-reason"
             >{{ pdp.blocked_reason }}</span
         >
-        <span>{{ pdp.priority }} priority</span>
+        <!-- A closed PDP: when and by whom instead of its priority -->
+        <span v-if="closed && pdp.closed_at" data-test="pdp-card-closed"
+            >{{ formatKyivDate(pdp.closed_at)
+            }}<template v-if="pdp.closed_by">
+                by {{ pdp.closed_by.name }}</template
+            ></span
+        >
+        <span v-else>{{ pdp.priority }} priority</span>
         <span
             v-if="pdp.eta"
             :class="overdue ? 'text-red-600 dark:text-red-400' : ''"
