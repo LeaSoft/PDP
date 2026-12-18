@@ -24,7 +24,7 @@ class AdminOverviewMetricsTest extends TestCase
         $make()->delete();
 
         $this->actingAs($admin)->getJson('/admin/dashboard')->assertOk()
-            ->assertJsonPath('pdps.total', 3)
+            ->assertJsonPath('pdps.total', 4)
             ->assertJsonPath('pdps.active', 2)
             ->assertJsonPath('pdps.completed', 1)
             ->assertJsonPath('pdps.deleted', 1);

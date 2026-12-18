@@ -8,11 +8,43 @@ import { onMounted, ref, watch } from 'vue';
 type Row = {
     pdp_id: number;
     title: string;
-    owner_name: string;
-    curator_name: string;
-    active_entries_count: number;
+    /** A draft may have no owner yet */
+    owner_name: string | null;
+    mentor_names: string[];
+    status: string;
+    is_draft: boolean;
+    skills_count: number;
     pending_entries_count: number;
 };
+
+// PDP status badge; a closed PDP (Done) reads "Closed", as in the PDP list
+function statusBadge(row: Row): { label: string; cls: string } {
+    // A draft isn't closed (publishing opens it): an old draft saved as Done
+    const status =
+        row.is_draft && row.status === 'Done' ? 'In Progress' : row.status;
+    switch (status) {
+        case 'Done':
+            return {
+                label: 'Closed',
+                cls: 'border bg-background text-foreground',
+            };
+        case 'In Progress':
+            return {
+                label: 'In Progress',
+                cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
+            };
+        case 'Blocked':
+            return {
+                label: 'Blocked',
+                cls: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+            };
+        default:
+            return {
+                label: status || 'Planned',
+                cls: 'bg-muted text-muted-foreground',
+            };
+    }
+}
 
 const loading = ref(false);
 const rows = ref<Row[]>([]);
@@ -29,8 +61,9 @@ const status = ref<string | null>(
 const columns = [
     { key: 'title', label: 'Title', sortable: true },
     { key: 'owner_name', label: 'Owner', sortable: true },
-    { key: 'curator_name', label: 'Mentor', sortable: true },
-    { key: 'active_entries_count', label: 'Active Entries', sortable: true },
+    { key: 'mentor_names', label: 'Mentor' },
+    { key: 'status', label: 'Status', sortable: true },
+    { key: 'skills_count', label: 'Skills', sortable: true },
     { key: 'pending_entries_count', label: 'Pending Entries', sortable: true },
 ];
 
@@ -79,24 +112,18 @@ onMounted(() => {
     sortDir.value = (url.searchParams.get('sort_dir') as any) || 'desc';
     load();
 });
-
-function rowClass(r: Row) {
-    if (r.pending_entries_count > 10) return 'bg-rose-50 dark:bg-rose-950/35';
-    if (r.pending_entries_count > 0) return 'bg-amber-50 dark:bg-amber-950/30';
-    return '';
-}
 </script>
 
 <template>
     <Head title="Admin · PDPs" />
     <AdminLayout>
-        <div class="mb-4 flex md:justify-end">
+        <div class="mb-4">
             <!-- Filters: caption above the field; they wrap on narrow screens -->
             <div class="flex flex-wrap items-end gap-3 text-xs">
                 <label class="flex flex-col gap-1 text-muted-foreground"
                     >Status
                     <select
-                        class="rounded border border-border/80 bg-background px-2 py-1 text-foreground"
+                        class="w-32 rounded-md border bg-background px-3 py-2 text-sm text-foreground"
                         v-model="status"
                         @change="
                             pageNum = 1;
@@ -106,7 +133,8 @@ function rowClass(r: Row) {
                     >
                         <option :value="null">All</option>
                         <option value="active">Active</option>
-                        <option value="done">Done</option>
+                        <option value="done">Completed</option>
+                        <option value="draft">Draft</option>
                     </select>
                 </label>
             </div>
@@ -122,7 +150,6 @@ function rowClass(r: Row) {
             default-sort-by="pending_entries_count"
             :sort-dir="sortDir as any"
             :loading="loading"
-            :row-class="rowClass"
             @update:page="pageNum = $event"
             @update:perPage="
                 perPage = $event;
@@ -135,6 +162,34 @@ function rowClass(r: Row) {
                     pageNum = 1;
                 }
             "
-        />
+        >
+            <template #cell:title="{ row }">
+                {{ row.title }}
+                <span
+                    v-if="row.is_draft"
+                    class="ml-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                    >Draft</span
+                >
+            </template>
+            <template #cell:owner_name="{ row }">
+                {{ row.owner_name ?? '—' }}
+            </template>
+            <template #cell:mentor_names="{ row }">
+                {{
+                    row.mentor_names.length ? row.mentor_names.join(', ') : '—'
+                }}
+            </template>
+            <template #cell:status="{ row }">
+                <span
+                    class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap"
+                    :class="statusBadge(row).cls"
+                    >{{ statusBadge(row).label }}</span
+                >
+            </template>
+            <template #cell:skills_count="{ row }">
+                {{ row.skills_count }}
+                {{ row.skills_count === 1 ? 'skill' : 'skills' }}
+            </template>
+        </AdminTable>
     </AdminLayout>
 </template>
