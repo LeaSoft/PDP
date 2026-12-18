@@ -202,14 +202,39 @@ class GoogleSilentSignInTest extends TestCase
 
     public function test_hub_traffic_does_not_use_up_the_button_callback_limit(): void
     {
-        for ($i = 0; $i < 25; $i++) {
-            $this->get('/signin/auto');
+        // Full round trips, as many as `/signin/auto` allows: each comes back through the callback
+        for ($i = 0; $i < 20; $i++) {
+            $this->get('/signin/auto')->assertRedirect();
+            $this->get(route('google.callback', ['error' => 'login_required']))
+                ->assertRedirectToRoute('login')
+                ->assertSessionHasNoErrors();
         }
         $this->flushSession();
 
-        // The callback has its own throttle:20,1 counter, still untouched
-        $this->get(route('google.callback', ['error' => 'x']))
-            ->assertRedirectToRoute('login')
-            ->assertSessionHasErrors(['google' => 'Google sign-in was cancelled.']);
+        // The button's callback counter is still untouched: all 20 of its requests get through
+        for ($i = 0; $i < 20; $i++) {
+            $this->get(route('google.callback', ['error' => 'access_denied']))
+                ->assertRedirectToRoute('login')
+                ->assertSessionHasErrors(['google' => 'Google sign-in was cancelled.']);
+        }
+    }
+
+    public function test_the_button_callback_is_still_limited(): void
+    {
+        for ($i = 0; $i < 20; $i++) {
+            $this->get(route('google.callback', ['error' => 'access_denied']))->assertRedirectToRoute('login');
+        }
+
+        $this->get(route('google.callback', ['error' => 'access_denied']))->assertTooManyRequests();
+    }
+
+    public function test_an_expired_marker_is_counted_against_the_button_callback_limit(): void
+    {
+        for ($i = 0; $i < 20; $i++) {
+            $this->withSession([self::MARKER => now()->subSecond()->getTimestamp()])
+                ->get(route('google.callback', ['error' => 'login_required']));
+        }
+
+        $this->get(route('google.callback', ['error' => 'access_denied']))->assertTooManyRequests();
     }
 }

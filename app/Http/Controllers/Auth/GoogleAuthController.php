@@ -18,7 +18,7 @@ use Throwable;
 class GoogleAuthController extends Controller
 {
     /** Set by `silent()`, pulled by `callback()`: Google's refusal is then a fallback, not an error. */
-    private const SILENT_SESSION_KEY = 'auth.google_silent';
+    public const SILENT_SESSION_KEY = 'auth.google_silent';
 
     /** Seconds a silent attempt stays valid: a round trip to Google, not a whole session. */
     private const SILENT_TTL = 120;
@@ -67,8 +67,8 @@ class GoogleAuthController extends Controller
     {
         abort_unless(GoogleOAuth::configured(), 404);
 
-        $silentUntil = $request->session()->pull(self::SILENT_SESSION_KEY);
-        $silent = is_int($silentUntil) && $silentUntil >= now()->getTimestamp();
+        $silent = self::silentAttemptPending($request);
+        $request->session()->forget(self::SILENT_SESSION_KEY);
 
         if ($request->filled('error')) {
             // Google could not answer without a screen (no session, several accounts, consent):
@@ -103,6 +103,17 @@ class GoogleAuthController extends Controller
         $request->session()->regenerate();
 
         return redirect()->intended(route('dashboard', absolute: false));
+    }
+
+    /**
+     * Whether this request is the return leg of a `silent()` round trip that has not expired.
+     * Also read by the `google-callback` rate limiter, so it must not consume the marker.
+     */
+    public static function silentAttemptPending(Request $request): bool
+    {
+        $silentUntil = $request->session()->get(self::SILENT_SESSION_KEY);
+
+        return is_int($silentUntil) && $silentUntil >= now()->getTimestamp();
     }
 
     private function googleRedirect(string $prompt): SymfonyRedirectResponse

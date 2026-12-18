@@ -15,7 +15,7 @@ Route::middleware('guest')->group(function () {
         ->name('google.redirect');
 
     Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:google-callback')
         ->name('google.callback');
 });
 
