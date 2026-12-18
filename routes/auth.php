@@ -19,6 +19,11 @@ Route::middleware('guest')->group(function () {
         ->name('google.callback');
 });
 
+// Silent sign-in from Hub's Services page. Outside `guest`: a signed-in user goes to the dashboard.
+Route::get('signin/auto', [GoogleAuthController::class, 'silent'])
+    ->middleware('throttle:google-silent')
+    ->name('google.silent');
+
 // Old bookmarks and reset emails lead to sign-in, even for an existing session.
 foreach (['register', 'forgot-password', 'reset-password/{token}', 'user/confirm-password'] as $uri) {
     Route::get($uri, fn () => to_route('login'));
