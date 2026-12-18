@@ -66,7 +66,8 @@ class DeletePdpTest extends TestCase
             ->assertJsonPath('data.0.comment', 'Created for Taras instead of Maksym.')
             ->assertJsonPath('data.0.deleted_by.name', 'Helen')
             ->assertJsonPath('data.0.owner.name', 'Helen')
-            ->assertJsonPath('data.0.skills_count', 1);
+            ->assertJsonPath('data.0.skills_count', 1)
+            ->assertJsonPath('data.0.mentors.0.id', $this->mentor->id);
     }
 
     public function test_an_admin_restores_it_as_it_was(): void
