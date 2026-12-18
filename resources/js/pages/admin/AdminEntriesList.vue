@@ -10,9 +10,26 @@ type Row = {
     user_name: string;
     pdp_title: string;
     skill_name: string;
-    status: string;
-    days_pending: number;
-    assigned_curator_name: string;
+    status: 'pending' | 'approved' | 'rejected' | string;
+    /** Waiting entries only */
+    days_pending: number | null;
+    /** Returned: the mentor who returned it; otherwise the PDP's mentors */
+    mentor_names: string[];
+};
+
+const STATUS: Record<string, { label: string; badge: string }> = {
+    pending: {
+        label: 'Waiting for approval',
+        badge: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
+    },
+    approved: {
+        label: 'Approved',
+        badge: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+    },
+    rejected: {
+        label: 'Returned',
+        badge: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+    },
 };
 
 const loading = ref(false);
@@ -32,6 +49,7 @@ const olderThan = ref<number | null>(
         ? Number(new URLSearchParams(location.search).get('older_than'))
         : null,
 );
+// Mentor filter: no field for it, kept when a link opens the tab with it
 const curatorId = ref<number | null>(
     new URLSearchParams(location.search).get('curator_id')
         ? Number(new URLSearchParams(location.search).get('curator_id'))
@@ -39,13 +57,12 @@ const curatorId = ref<number | null>(
 );
 
 const columns = [
-    { key: 'entry_id', label: 'ID' },
     { key: 'user_name', label: 'User', sortable: true },
     { key: 'pdp_title', label: 'PDP', sortable: true },
     { key: 'skill_name', label: 'Skill' },
     { key: 'status', label: 'Status', sortable: true },
     { key: 'days_pending', label: 'Days Pending', sortable: true },
-    { key: 'assigned_curator_name', label: 'Mentor' },
+    { key: 'mentor_names', label: 'Mentor' },
 ];
 
 function toQuery() {
@@ -95,26 +112,18 @@ onMounted(() => {
     sortDir.value = (url.searchParams.get('sort_dir') as any) || 'desc';
     load();
 });
-
-function rowClass(r: Row) {
-    if (r.status === 'pending' && r.days_pending > 10)
-        return 'bg-rose-50 dark:bg-rose-950/35';
-    if (r.status === 'pending' && r.days_pending > 0)
-        return 'bg-amber-50 dark:bg-amber-950/30';
-    return '';
-}
 </script>
 
 <template>
     <Head title="Admin · Entries" />
     <AdminLayout>
-        <div class="mb-4 flex md:justify-end">
+        <div class="mb-4">
             <!-- Filters: caption above the field; they wrap on narrow screens -->
             <div class="flex flex-wrap items-end gap-3 text-xs">
                 <label class="flex flex-col gap-1 text-muted-foreground"
                     >Status
                     <select
-                        class="rounded border border-border/80 bg-background px-2 py-1 text-foreground"
+                        class="w-40 rounded-md border bg-background px-3 py-2 text-sm text-foreground"
                         v-model="status"
                         @change="
                             pageNum = 1;
@@ -123,14 +132,15 @@ function rowClass(r: Row) {
                         "
                     >
                         <option :value="null">Any</option>
-                        <option value="pending">Pending</option>
+                        <option value="pending">Waiting for approval</option>
                         <option value="approved">Approved</option>
+                        <option value="rejected">Returned</option>
                     </select>
                 </label>
                 <label class="flex flex-col gap-1 text-muted-foreground"
                     >Older than (days)
                     <input
-                        class="w-20 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
+                        class="w-28 rounded-md border bg-background px-3 py-2 text-sm text-foreground"
                         type="number"
                         min="0"
                         v-model.number="olderThan"
@@ -141,20 +151,24 @@ function rowClass(r: Row) {
                         "
                     />
                 </label>
-                <label class="flex flex-col gap-1 text-muted-foreground"
-                    >Mentor ID
-                    <input
-                        class="w-24 rounded border border-border/80 bg-background px-2 py-1 text-foreground"
-                        type="number"
-                        min="1"
-                        v-model.number="curatorId"
-                        @change="
+                <p
+                    v-if="curatorId"
+                    class="flex items-center gap-2 self-end py-2 text-muted-foreground"
+                >
+                    One mentor’s entries
+                    <button
+                        type="button"
+                        class="text-primary underline-offset-2 hover:underline"
+                        @click="
+                            curatorId = null;
                             pageNum = 1;
                             syncUrl();
                             load();
                         "
-                    />
-                </label>
+                    >
+                        Show all
+                    </button>
+                </p>
             </div>
         </div>
 
@@ -168,7 +182,6 @@ function rowClass(r: Row) {
             default-sort-by="created_at"
             :sort-dir="sortDir as any"
             :loading="loading"
-            :row-class="rowClass"
             @update:page="pageNum = $event"
             @update:perPage="
                 perPage = $event;
@@ -182,8 +195,20 @@ function rowClass(r: Row) {
                 }
             "
         >
-            <template #cell:entry_id="{ row }">
-                <span class="font-mono">#{{ row.entry_id }}</span>
+            <template #cell:status="{ row }">
+                <span
+                    class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap"
+                    :class="STATUS[row.status]?.badge ?? 'bg-muted'"
+                    >{{ STATUS[row.status]?.label ?? row.status }}</span
+                >
+            </template>
+            <template #cell:days_pending="{ row }">
+                <span class="tabular-nums">{{ row.days_pending ?? '—' }}</span>
+            </template>
+            <template #cell:mentor_names="{ row }">
+                {{
+                    row.mentor_names.length ? row.mentor_names.join(', ') : '—'
+                }}
             </template>
         </AdminTable>
     </AdminLayout>

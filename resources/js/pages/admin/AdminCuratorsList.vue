@@ -3,7 +3,7 @@ import AdminTable from '@/components/admin/AdminTable.vue';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import { fetchJson } from '@/lib/csrf';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import { onMounted, ref, watch } from 'vue';
 
 type Row = {
@@ -23,21 +23,15 @@ const sortBy = ref('pending_entries_count');
 const sortDir = ref<'asc' | 'desc'>('desc');
 const nudgingCuratorId = ref<number | null>(null);
 
+// Only "overloaded only" (from Overview); there is no other filter value
 const overloaded = ref<number | null>(
-    new URLSearchParams(location.search).get('overloaded')
-        ? Number(new URLSearchParams(location.search).get('overloaded'))
-        : null,
+    new URLSearchParams(location.search).get('overloaded') === '1' ? 1 : null,
 );
 
 const columns = [
     { key: 'curator_name', label: 'Mentor', sortable: true },
     { key: 'total_assigned_users', label: 'Assigned Users', sortable: true },
     { key: 'pending_entries_count', label: 'Pending Entries', sortable: true },
-    {
-        key: 'avg_approval_time_days',
-        label: 'Avg Approval (days)',
-        sortable: true,
-    },
     { key: 'actions', label: '', width: '120px' },
 ];
 
@@ -89,11 +83,6 @@ onMounted(() => {
     load();
 });
 
-function rowClass(r: Row) {
-    if (r.pending_entries_count > 0) return 'bg-rose-50 dark:bg-rose-950/35';
-    return '';
-}
-
 async function nudge(row: Row) {
     if (nudgingCuratorId.value === row.curator_id) return;
 
@@ -114,27 +103,25 @@ async function nudge(row: Row) {
 <template>
     <Head title="Admin · Mentors" />
     <AdminLayout>
-        <div class="mb-4 flex md:justify-end">
-            <!-- Filters: caption above the field; they wrap on narrow screens -->
-            <div class="flex flex-wrap items-end gap-3 text-xs">
-                <label class="flex flex-col gap-1 text-muted-foreground"
-                    >Overloaded only
-                    <select
-                        class="rounded border border-border/80 bg-background px-2 py-1 text-foreground"
-                        v-model.number="overloaded"
-                        @change="
-                            pageNum = 1;
-                            syncUrl();
-                            load();
-                        "
-                    >
-                        <option :value="null">All</option>
-                        <option :value="1">Yes</option>
-                        <option :value="0">No</option>
-                    </select>
-                </label>
-            </div>
-        </div>
+        <!-- Overview → "Mentors — Overloaded" opens the tab with this filter -->
+        <p
+            v-if="overloaded === 1"
+            class="mb-4 flex items-center gap-2 text-xs text-muted-foreground"
+        >
+            Overloaded mentors only
+            <button
+                type="button"
+                class="text-primary underline-offset-2 hover:underline"
+                @click="
+                    overloaded = null;
+                    pageNum = 1;
+                    syncUrl();
+                    load();
+                "
+            >
+                Show all
+            </button>
+        </p>
 
         <AdminTable
             :columns="columns"
@@ -146,7 +133,6 @@ async function nudge(row: Row) {
             default-sort-by="pending_entries_count"
             :sort-dir="sortDir as any"
             :loading="loading"
-            :row-class="rowClass"
             @update:page="pageNum = $event"
             @update:perPage="
                 perPage = $event;
@@ -160,18 +146,32 @@ async function nudge(row: Row) {
                 }
             "
         >
-            <template #cell:actions="{ row }">
-                <button
-                    class="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-primary/50 dark:bg-primary/15"
-                    :disabled="nudgingCuratorId === row.curator_id"
-                    @click="nudge(row)"
+            <template #cell:pending_entries_count="{ row }">
+                <Link
+                    v-if="row.pending_entries_count > 0"
+                    :href="`/admin/entries?status=pending&curator_id=${row.curator_id}`"
+                    class="text-primary underline-offset-2 hover:underline"
+                    :aria-label="`${row.pending_entries_count} entries waiting for ${row.curator_name}`"
+                    >{{ row.pending_entries_count }}</Link
                 >
-                    {{
-                        nudgingCuratorId === row.curator_id
-                            ? 'Sending...'
-                            : 'Nudge'
-                    }}
-                </button>
+                <span v-else>0</span>
+            </template>
+            <template #cell:actions="{ row }">
+                <div class="text-right">
+                    <button
+                        type="button"
+                        class="rounded-md border bg-background px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                        :aria-label="`Nudge ${row.curator_name}`"
+                        :disabled="nudgingCuratorId === row.curator_id"
+                        @click="nudge(row)"
+                    >
+                        {{
+                            nudgingCuratorId === row.curator_id
+                                ? 'Sending...'
+                                : 'Nudge'
+                        }}
+                    </button>
+                </div>
             </template>
         </AdminTable>
     </AdminLayout>
