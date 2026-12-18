@@ -27,7 +27,8 @@ class AdminDashboardController extends Controller
 
         // PDPs
         // Deleted PDPs (Admin panel → Deleted) are not counted anywhere here
-        $totalPdps = DB::table('pdps')->where('is_draft', false)->whereNull('deleted_at')->count();
+        // Every PDP, drafts included, as in Admin panel → PDPs → All
+        $totalPdps = DB::table('pdps')->whereNull('deleted_at')->count();
         // Consider PDP "active" when not finalized (status != 'Done')
         $activePdps = DB::table('pdps')->where('is_draft', false)->whereNull('deleted_at')->where('status', '!=', 'Done')->count();
         // Closed with "Close PDP" (status Done)
