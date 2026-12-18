@@ -16,6 +16,24 @@ sessions on the default connection it also clears the user's previous sessions.
 Two-factor authentication in PDP is switched off: the second factor is Google's
 2-Step Verification. Ask IT to enforce it in the Workspace admin console.
 
+## Silent sign-in from Hub (`/signin/auto`)
+
+Hub's Services page links to `https://pdp.leasoft.co/signin/auto` when PDP has
+the «Auto sign-in» checkbox in the NationL service catalog. Hub passes nothing:
+PDP starts the same Google sign-in as the button, only with `prompt=none`.
+
+- Already signed in to PDP: straight to the dashboard, without Google.
+- Signed in to Google with one Workspace account: back in PDP without a click,
+  after the same checks as the button (verified email, `hd`, domain).
+- Google cannot answer silently (`login_required`, several accounts, consent):
+  the plain login page, without an error. A short-lived marker in the session
+  (two minutes, removed by the callback and by the button) tells this apart
+  from a real failure, which is still shown.
+- Google sign-in not configured: the login page.
+
+The route is public and rate limited (20 requests a minute) and takes no
+parameters, so it never becomes a return address after sign-in.
+
 ## 1. Create the OAuth client (Google Cloud Console)
 
 1. Open https://console.cloud.google.com/ with a company account and pick (or create)

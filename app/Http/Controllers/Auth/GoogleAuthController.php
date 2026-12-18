@@ -17,22 +17,47 @@ use Throwable;
 
 class GoogleAuthController extends Controller
 {
+    /** Set by `silent()`, pulled by `callback()`: Google's refusal is then a fallback, not an error. */
+    public const SILENT_SESSION_KEY = 'auth.google_silent';
+
+    /** Seconds a silent attempt stays valid: a round trip to Google, not a whole session. */
+    private const SILENT_TTL = 120;
+
     /**
      * Send the person to Google's account picker.
      */
-    public function redirect(): SymfonyRedirectResponse
+    public function redirect(Request $request): SymfonyRedirectResponse
     {
         abort_unless(GoogleOAuth::configured(), 404);
 
-        $parameters = ['prompt' => 'select_account'];
+        // A deliberate press: any error from here on is real and must be shown
+        $request->session()->forget(self::SILENT_SESSION_KEY);
 
-        // Only a hint for the account picker; the callback checks the domain itself
-        $domains = CompanyEmail::domains();
-        if (count($domains) === 1) {
-            $parameters['hd'] = $domains[0];
+        return $this->googleRedirect('select_account');
+    }
+
+    /**
+     * `/signin/auto`, the link Hub's Services page uses when the service has "Auto sign-in".
+     *
+     * Hub passes nothing: this is the button's Google sign-in with `prompt=none`. If the browser
+     * already holds a session for one Workspace account, Google answers without a screen and
+     * `callback()` runs every check it runs for the button. Otherwise Google returns `error=…` and
+     * the person lands on the plain login page. Takes no parameters, so there is no return address.
+     */
+    public function silent(Request $request): SymfonyRedirectResponse
+    {
+        if (Auth::check()) {
+            return to_route('dashboard');
         }
 
-        return Socialite::driver('google')->with($parameters)->redirect();
+        // A Hub link should not end on a 404: the login page explains that Google is not set up
+        if (! GoogleOAuth::configured()) {
+            return to_route('login');
+        }
+
+        $request->session()->put(self::SILENT_SESSION_KEY, now()->addSeconds(self::SILENT_TTL)->getTimestamp());
+
+        return $this->googleRedirect('none');
     }
 
     /**
@@ -42,7 +67,17 @@ class GoogleAuthController extends Controller
     {
         abort_unless(GoogleOAuth::configured(), 404);
 
+        $silent = self::silentAttemptPending($request);
+        $request->session()->forget(self::SILENT_SESSION_KEY);
+
         if ($request->filled('error')) {
+            // Google could not answer without a screen (no session, several accounts, consent):
+            // the expected fallback, so the plain login page. Refusals by our own checks below
+            // are still shown.
+            if ($silent) {
+                return to_route('login');
+            }
+
             return $this->failed('Google sign-in was cancelled.');
         }
 
@@ -68,6 +103,30 @@ class GoogleAuthController extends Controller
         $request->session()->regenerate();
 
         return redirect()->intended(route('dashboard', absolute: false));
+    }
+
+    /**
+     * Whether this request is the return leg of a `silent()` round trip that has not expired.
+     * Also read by the `google-callback` rate limiter, so it must not consume the marker.
+     */
+    public static function silentAttemptPending(Request $request): bool
+    {
+        $silentUntil = $request->session()->get(self::SILENT_SESSION_KEY);
+
+        return is_int($silentUntil) && $silentUntil >= now()->getTimestamp();
+    }
+
+    private function googleRedirect(string $prompt): SymfonyRedirectResponse
+    {
+        $parameters = ['prompt' => $prompt];
+
+        // Only a hint for the account picker; the callback checks the domain itself
+        $domains = CompanyEmail::domains();
+        if (count($domains) === 1) {
+            $parameters['hd'] = $domains[0];
+        }
+
+        return Socialite::driver('google')->with($parameters)->redirect();
     }
 
     private function failed(string $message): RedirectResponse
