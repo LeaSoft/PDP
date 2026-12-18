@@ -169,10 +169,6 @@ class AccountDeletionTest extends TestCase
 
     public function test_admin_entries_list_keeps_entry_of_deleted_author()
     {
-        if (DB::getDriverName() === 'sqlite') {
-            $this->markTestSkipped('AdminEntriesController uses MySQL-only TIMESTAMPDIFF.');
-        }
-
         $admin = $this->makeSuperAdmin();
         $author = User::factory()->create();
         $skill = $this->makeSkill($this->makePdp(User::factory()->create()));
