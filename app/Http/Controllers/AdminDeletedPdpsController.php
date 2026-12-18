@@ -14,12 +14,12 @@ class AdminDeletedPdpsController extends Controller
     public function index(Request $request)
     {
         $page = max(1, (int) $request->query('page', 1));
-        $perPage = min(100, max(10, (int) $request->query('per_page', 25)));
+        $perPage = min(100, max(10, (int) $request->query('per_page', 20)));
 
         $query = Pdp::onlyTrashed()->where('is_draft', false);
         $total = (clone $query)->count();
         $rows = $query
-            ->with(['user:id,name,email', 'deletedBy:id,name,email'])
+            ->with(['user:id,name,email', 'deletedBy:id,name,email', 'curators:id,name,email'])
             ->withCount('skills')
             ->orderByDesc('deleted_at')
             ->orderByDesc('id')
@@ -30,6 +30,9 @@ class AdminDeletedPdpsController extends Controller
                 'title' => $p->title,
                 'status' => $p->status,
                 'owner' => $p->user?->only(['id', 'name', 'email']),
+                'mentors' => $p->curators
+                    ->sortBy(fn ($u) => mb_strtolower((string) ($u->name ?: $u->email)))
+                    ->map(fn ($u) => $u->only(['id', 'name', 'email']))->values(),
                 'deleted_at' => $p->deleted_at?->toIso8601String(),
                 'deleted_by' => $p->deletedBy?->only(['id', 'name', 'email']),
                 'reason' => Pdp::DELETE_REASONS[$p->delete_reason] ?? $p->delete_reason,

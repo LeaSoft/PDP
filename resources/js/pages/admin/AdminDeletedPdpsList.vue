@@ -6,9 +6,8 @@ import { confirmDialog } from '@/composables/useConfirm';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
-import { formatKyivDateTime } from '@/utils/date';
+import { formatKyivDate, formatKyivDateTime } from '@/utils/date';
 import { Head } from '@inertiajs/vue3';
-import { RotateCcw } from 'lucide-vue-next';
 import { onMounted, ref, watch } from 'vue';
 
 type Person = { id: number; name: string | null; email: string } | null;
@@ -17,6 +16,7 @@ type Row = {
     title: string;
     status: string;
     owner: Person;
+    mentors: NonNullable<Person>[];
     deleted_at: string | null;
     deleted_by: Person;
     reason: string | null;
@@ -28,18 +28,23 @@ const loading = ref(false);
 const rows = ref<Row[]>([]);
 const total = ref(0);
 const pageNum = ref(1);
-const perPage = ref(25);
+const perPage = ref(20);
 const restoringId = ref<number | null>(null);
 
 const columns = [
-    { key: 'deleted_at', label: 'Deleted', width: '150px' },
     { key: 'title', label: 'PDP' },
-    { key: 'deleted_by', label: 'By' },
+    { key: 'owner', label: 'PDP for' },
+    { key: 'mentors', label: 'Mentors' },
+    { key: 'deleted_by', label: 'Deleted by' },
+    { key: 'deleted_at', label: 'Date' },
     { key: 'reason', label: 'Reason' },
-    { key: 'actions', label: '', width: '110px' },
+    { key: 'comment', label: 'Comment' },
+    { key: 'actions', label: '', width: '100px' },
 ];
 
 const who = (p: Person) => (p ? p.name || p.email : 'Deleted user');
+const mentorList = (r: Row) =>
+    r.mentors.length ? r.mentors.map(who).join(', ') : '—';
 
 // Only the latest answer is shown
 let seq = 0;
@@ -65,6 +70,7 @@ onMounted(load);
 
 async function restore(r: Row) {
     if (restoringId.value) return;
+    // Asked first: a restore clears who deleted it and why
     const ok = await confirmDialog(
         `“${r.title}” comes back for ${who(r.owner)} and the mentors, with its skills and progress entries.`,
         { title: 'Restore PDP?', confirmLabel: 'Restore' },
@@ -77,7 +83,7 @@ async function restore(r: Row) {
             method: 'POST',
         });
         restored = true;
-        notifySuccess('PDP restored');
+        notifySuccess(`“${r.title}” restored`);
     } catch (e) {
         notifyError(jsonErrorMessage(e, 'Couldn’t restore the PDP'));
     } finally {
@@ -93,9 +99,9 @@ async function restore(r: Row) {
 <template>
     <Head title="Admin · Deleted" />
     <AdminLayout>
-        <p class="mb-4 max-w-xl text-xs text-muted-foreground">
-            PDPs deleted by their owners, with the reason. A deleted PDP is
-            hidden for its owner and mentors; Restore brings it back as it was.
+        <p class="mb-4 text-xs text-muted-foreground">
+            PDPs deleted by their owners. Progress entries are kept, so a PDP
+            can be restored.
         </p>
 
         <AdminTable
@@ -107,52 +113,76 @@ async function restore(r: Row) {
             sort-by="deleted_at"
             sort-dir="desc"
             :loading="loading"
-            empty-text="No deleted PDPs"
+            empty-text="No deleted PDPs."
             @update:page="pageNum = $event"
             @update:perPage="
                 perPage = $event;
                 pageNum = 1;
             "
         >
-            <template #cell:deleted_at="{ row }">
-                <span class="whitespace-nowrap tabular-nums">{{
-                    row.deleted_at ? formatKyivDateTime(row.deleted_at) : '—'
-                }}</span>
-            </template>
             <template #cell:title="{ row }">
                 <div class="min-w-0">
-                    <div class="font-medium break-words">{{ row.title }}</div>
+                    <div class="break-words">{{ row.title }}</div>
                     <div class="text-[11px] text-muted-foreground">
-                        PDP for {{ who(row.owner) }} · {{ row.skills_count }}
-                        skills
+                        {{ row.skills_count }}
+                        {{ row.skills_count === 1 ? 'skill' : 'skills' }}
                     </div>
                 </div>
+            </template>
+            <template #cell:owner="{ row }">
+                <span class="break-all">{{ who(row.owner) }}</span>
+            </template>
+            <template #cell:mentors="{ row }">
+                <span class="break-all">{{ mentorList(row) }}</span>
             </template>
             <template #cell:deleted_by="{ row }">
                 <span class="break-all">{{ who(row.deleted_by) }}</span>
             </template>
+            <template #cell:deleted_at="{ row }">
+                <span
+                    class="whitespace-nowrap tabular-nums"
+                    :title="
+                        row.deleted_at ? formatKyivDateTime(row.deleted_at) : ''
+                    "
+                    >{{
+                        row.deleted_at ? formatKyivDate(row.deleted_at) : '—'
+                    }}</span
+                >
+            </template>
             <template #cell:reason="{ row }">
-                <div class="min-w-0" data-test="deleted-reason">
-                    <div class="font-medium">{{ row.reason || '—' }}</div>
+                <div data-test="deleted-reason">
+                    <span
+                        v-if="row.reason"
+                        class="inline-block rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                        >{{ row.reason }}</span
+                    >
+                    <span v-else class="text-muted-foreground">—</span>
+                </div>
+            </template>
+            <template #cell:comment="{ row }">
+                <div data-test="deleted-comment">
                     <p
                         v-if="row.comment"
-                        class="mt-0.5 break-words whitespace-pre-line text-muted-foreground"
+                        class="max-w-xs break-words whitespace-pre-line"
                     >
-                        “{{ row.comment }}”
+                        {{ row.comment }}
                     </p>
+                    <span v-else class="text-muted-foreground">—</span>
                 </div>
             </template>
             <template #cell:actions="{ row }">
-                <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                    :disabled="restoringId !== null"
-                    :data-test="`restore-${row.id}`"
-                    @click="restore(row)"
-                >
-                    <RotateCcw class="size-3.5" aria-hidden="true" />
-                    {{ restoringId === row.id ? 'Restoring…' : 'Restore' }}
-                </button>
+                <div class="text-right">
+                    <button
+                        type="button"
+                        class="rounded-md border bg-background px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                        :disabled="restoringId !== null"
+                        :aria-label="`Restore ${row.title}`"
+                        :data-test="`restore-${row.id}`"
+                        @click="restore(row)"
+                    >
+                        {{ restoringId === row.id ? 'Restoring…' : 'Restore' }}
+                    </button>
+                </div>
             </template>
         </AdminTable>
     </AdminLayout>
