@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReadMore from '@/components/common/ReadMore.vue';
 import CriteriaChecklist from '@/components/pdps/CriteriaChecklist.vue';
 import WhyItMatters from '@/components/pdps/WhyItMatters.vue';
 import { parseCriteriaItems } from '@/utils/criteria';
@@ -308,10 +309,14 @@ function etaClass(s: PdpSkill) {
                                     >
                                 </td>
                                 <td
-                                    class="px-3 py-[13px] break-words whitespace-pre-line text-muted-foreground"
+                                    class="px-3 py-[13px] break-words text-muted-foreground"
                                 >
                                     <WhyItMatters :text="s.why">
-                                        {{ s.description }}
+                                        <!-- A long description: 5 lines, then "Read more" -->
+                                        <ReadMore
+                                            v-if="s.description"
+                                            :text="s.description"
+                                        />
                                     </WhyItMatters>
                                 </td>
                                 <td
@@ -475,10 +480,13 @@ function etaClass(s: PdpSkill) {
                     <div v-if="s.description || s.why" class="px-3 py-1.5">
                         <WhyItMatters :text="s.why">
                             <div :class="fieldLabel">Description</div>
-                            <p
-                                class="text-sm break-words whitespace-pre-line text-muted-foreground"
-                            >
-                                {{ s.description || '—' }}
+                            <ReadMore
+                                v-if="s.description"
+                                text-class="text-sm text-muted-foreground"
+                                :text="s.description"
+                            />
+                            <p v-else class="text-sm text-muted-foreground">
+                                —
                             </p>
                         </WhyItMatters>
                     </div>
