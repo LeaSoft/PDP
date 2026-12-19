@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import ReadMore from '@/components/common/ReadMore.vue';
 import NotificationBell from '@/components/notifications/NotificationBell.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
 import { useSidebar } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
 import type { PageBackLink } from '@/types';
-import { Link } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
 import { BookOpen, ChevronLeft, Menu } from 'lucide-vue-next';
+
+const page = usePage();
 
 const DOCUMENTATION_URL =
     'https://leasoft.atlassian.net/wiki/spaces/LeaOrg/pages/170688519/Personal+Development+Plan+PDP';
@@ -74,12 +77,15 @@ defineProps<{
             >
                 <slot name="meta" />
             </div>
-            <p
+            <!-- A long description (e.g. of a PDP) is clamped to 5 lines -->
+            <!-- keyed by the page: another PDP starts clamped, even with the same text -->
+            <ReadMore
                 v-if="description"
-                class="mt-1.5 max-w-3xl text-[15px] text-muted-foreground"
-            >
-                {{ description }}
-            </p>
+                :key="page.url"
+                class="mt-1.5 max-w-3xl"
+                text-class="text-[15px] text-muted-foreground"
+                :text="description"
+            />
         </div>
         <div
             class="ml-auto flex shrink-0 items-center gap-2"
