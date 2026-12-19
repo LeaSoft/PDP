@@ -45,6 +45,9 @@ function toQuery() {
     return p;
 }
 
+// The empty table's text, for the filters of the last load
+const emptyText = ref('No data');
+
 async function load() {
     loading.value = true;
     try {
@@ -52,6 +55,14 @@ async function load() {
         const res = await fetchJson(`/admin/curators.json?${qs}`);
         rows.value = Array.isArray(res?.data) ? res.data : [];
         total.value = Number(res?.meta?.total || 0);
+        // Said for what was loaded (not the field being typed in); a page past
+        // the end isn't "no data"
+        const shown = new URLSearchParams(qs);
+        emptyText.value = total.value
+            ? 'No rows on this page.'
+            : shown.get('overloaded') === '1'
+              ? 'No overloaded mentors.'
+              : 'No mentors assigned yet.';
     } catch (e: any) {
         notifyError(e?.message || 'Failed to load mentors');
     } finally {
@@ -133,6 +144,7 @@ async function nudge(row: Row) {
             default-sort-by="pending_entries_count"
             :sort-dir="sortDir as any"
             :loading="loading"
+            :empty-text="emptyText"
             @update:page="pageNum = $event"
             @update:perPage="
                 perPage = $event;

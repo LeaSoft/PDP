@@ -104,6 +104,9 @@ async function loadLevels() {
     }
 }
 
+// The empty table's text, for the filters of the last load
+const emptyText = ref('No data');
+
 async function load() {
     loading.value = true;
     try {
@@ -111,6 +114,15 @@ async function load() {
         const res = await fetchJson(`/admin/users.json?${qs}`);
         rows.value = Array.isArray(res?.data) ? res.data : [];
         total.value = Number(res?.meta?.total || 0);
+        // Said for what was loaded (not the field being typed in); a page past
+        // the end isn't "no data"
+        const shown = new URLSearchParams(qs);
+        const days = Number(shown.get('active_last_days') || 0);
+        emptyText.value = total.value
+            ? 'No rows on this page.'
+            : days
+              ? `No users active in the last ${days} ${days === 1 ? 'day' : 'days'}.`
+              : 'No users yet.';
     } finally {
         loading.value = false;
     }
@@ -240,6 +252,7 @@ onMounted(() => {
             default-sort-by="last_activity_at"
             :sort-dir="sortDir as any"
             :loading="loading"
+            :empty-text="emptyText"
             @update:page="pageNum = $event"
             @update:perPage="
                 perPage = $event;

@@ -198,7 +198,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
                     role="presentation"
                     class="px-2 py-1 text-xs text-muted-foreground"
                 >
-                    {{ optionsReady === false ? 'Searching…' : 'No matches' }}
+                    {{
+                        optionsReady === false
+                            ? 'Searching…'
+                            : 'No people found'
+                    }}
                 </li>
             </ul>
         </div>

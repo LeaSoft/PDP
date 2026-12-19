@@ -380,12 +380,25 @@ const mentorsText = (list: string[]) => list.join(', ');
                             </div>
                         </Link>
                     </div>
-                    <p v-else class="text-sm text-muted-foreground">
-                        {{
-                            selected.skills.length
-                                ? 'All skills are done.'
-                                : 'No skills in this PDP yet.'
-                        }}
+                    <p
+                        v-else-if="selected.skills.length"
+                        class="text-sm text-muted-foreground"
+                    >
+                        All skills of this PDP are done.
+                    </p>
+                    <p
+                        v-else
+                        class="text-sm text-muted-foreground"
+                        data-test="progress-no-skills"
+                    >
+                        This PDP has no skills yet.
+                        <!-- A closed PDP is read-only: nothing to add there -->
+                        <Link
+                            v-if="selected.status !== 'Done'"
+                            :href="`/pdps/${selected.id}`"
+                            class="font-medium text-primary hover:underline"
+                            >Add skills</Link
+                        >
                     </p>
                     <button
                         v-if="hiddenFocus"
