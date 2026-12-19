@@ -230,7 +230,16 @@ watch([skills, preview], () => nextTick(track));
             {{ selectedPdp.title }}
         </h3>
 
+        <!-- No skills: nothing to preview or download, just say so -->
+        <p
+            v-if="!skills.length"
+            class="py-4 text-center text-sm text-muted-foreground"
+            data-test="annex-empty"
+        >
+            There are no skills in this PDP yet, so the annex is empty.
+        </p>
         <div
+            v-else
             class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
         >
             <span class="inline-flex items-center gap-2">
@@ -551,9 +560,6 @@ watch([skills, preview], () => nextTick(track));
                 </section>
             </div>
         </div>
-        <p v-else class="text-sm text-muted-foreground">
-            There are no skills in the PDP.
-        </p>
     </template>
     <p v-else class="text-sm text-muted-foreground">
         Select a PDP to generate the Annex.

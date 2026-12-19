@@ -2172,7 +2172,7 @@ async function refreshUnseen() {
                                 Close PDP
                             </button>
                             <HelpTip
-                                text="Close the PDP when the plan is finished or the goals changed: it becomes read-only and moves to Completed. The owner or a mentor can reopen it."
+                                text="Mark the PDP as completed. It becomes read-only and moves to Completed. You can reopen it later."
                             />
                         </span>
                         <button

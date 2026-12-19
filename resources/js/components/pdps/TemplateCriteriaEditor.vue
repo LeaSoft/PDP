@@ -103,7 +103,7 @@ const inputCls =
                         :aria-describedby="
                             props.error ? props.errorId : undefined
                         "
-                        placeholder="e.g. Built a Postman collection with environments for 1 project"
+                        placeholder="e.g. Sent 10 messages to the client phrased positively"
                         @paste="onPaste(i, $event)"
                     />
                     <button
@@ -158,7 +158,7 @@ const inputCls =
                     class="mt-1.5 ml-6 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     @click="addLink(i)"
                 >
-                    <Link2 class="size-3.5" aria-hidden="true" /> Add link
+                    <Link2 class="size-3.5" aria-hidden="true" /> Add a link
                 </button>
             </li>
         </ol>

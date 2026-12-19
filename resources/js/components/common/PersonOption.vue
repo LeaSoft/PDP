@@ -11,6 +11,8 @@ defineProps<{
     disabled?: boolean;
     /** Shown on the right instead of the check, e.g. "PDP owner". */
     note?: string;
+    /** Tooltip, e.g. why the person can't be picked; the note by default */
+    hint?: string;
 }>();
 const emit = defineEmits<{ (e: 'pick'): void }>();
 </script>
@@ -30,7 +32,7 @@ const emit = defineEmits<{ (e: 'pick'): void }>();
         :aria-selected="!!selected"
         :aria-disabled="disabled || undefined"
         :disabled="disabled"
-        :title="note"
+        :title="hint ?? note"
         @click="emit('pick')"
     >
         <span

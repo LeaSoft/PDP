@@ -40,6 +40,8 @@ const open = ref(false);
 const query = ref('');
 const results = ref<PickedUser[]>([]);
 const loading = ref(false);
+// The last search failed: said so instead of "No people found"
+const searchFailed = ref(false);
 const rootRef = ref<HTMLElement | null>(null);
 const searchRef = ref<HTMLInputElement | null>(null);
 
@@ -51,6 +53,7 @@ function runSearch() {
     loading.value = true;
     timer = window.setTimeout(async () => {
         const my = ++seq;
+        searchFailed.value = false;
         try {
             const q = query.value.trim();
             const found = await props.search(q);
@@ -70,7 +73,10 @@ function runSearch() {
             ].filter((u) => !(props.excludeIds ?? []).includes(u.id));
             if (my === seq) results.value = list;
         } catch {
-            if (my === seq) results.value = [];
+            if (my === seq) {
+                results.value = [];
+                searchFailed.value = true;
+            }
         } finally {
             if (my === seq) loading.value = false;
         }
@@ -233,6 +239,9 @@ onBeforeUnmount(() => {
                         :selected="isPicked(u)"
                         :disabled="isOwner(u)"
                         :note="isOwner(u) ? 'PDP owner' : undefined"
+                        :hint="
+                            isOwner(u) ? 'This person owns the PDP' : undefined
+                        "
                         @pick="pick(u)"
                     />
                 </li>
@@ -249,7 +258,13 @@ onBeforeUnmount(() => {
                     role="presentation"
                     class="px-2 py-1 text-xs text-muted-foreground"
                 >
-                    {{ loading ? 'Searching…' : 'No matches' }}
+                    {{
+                        loading
+                            ? 'Searching…'
+                            : searchFailed
+                              ? 'Couldn’t search people. Try again.'
+                              : 'No people found'
+                    }}
                 </li>
             </ul>
         </div>
