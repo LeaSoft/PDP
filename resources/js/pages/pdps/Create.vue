@@ -224,7 +224,8 @@ let leaving = false;
 function validDate(v: string) {
     if (!v) return true;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
-    const d = new Date(v + 'T00:00:00');
+    // Parsed and compared in UTC: a local midnight is the day before in UTC east of it (Kyiv)
+    const d = new Date(v + 'T00:00:00Z');
     return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 function check(full: boolean): boolean {
