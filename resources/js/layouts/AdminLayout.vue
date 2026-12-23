@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import StartingLevelDialog from '@/components/StartingLevelDialog.vue';
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue';
 import Toaster from '@/components/ui/Toaster.vue';
 import AppSidebarLayout from '@/layouts/app/AppSidebarLayout.vue';
 import { Link, usePage } from '@inertiajs/vue3';
@@ -60,6 +61,7 @@ function isTabActive(href: string): boolean {
             <slot />
         </div>
         <Toaster />
+        <ConfirmDialog />
         <StartingLevelDialog />
     </AppSidebarLayout>
 </template>
