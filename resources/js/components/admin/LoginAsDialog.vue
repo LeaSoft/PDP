@@ -7,6 +7,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { useEscapableModal } from '@/composables/useEscapableModal';
+import { initials as initialsOf } from '@/utils/initials';
 import { AlertTriangle, LogIn } from 'lucide-vue-next';
 import { computed } from 'vue';
 
@@ -21,12 +22,7 @@ const emit = defineEmits<{
 
 const open = computed(() => !!props.user);
 const initials = computed(() =>
-    (props.user?.name || props.user?.email || '?')
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((w) => w[0]!.toUpperCase())
-        .join(''),
+    props.user ? initialsOf(props.user) || '?' : '?',
 );
 function cancel() {
     if (!props.busy) emit('cancel');

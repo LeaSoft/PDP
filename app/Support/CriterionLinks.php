@@ -27,7 +27,7 @@ class CriterionLinks
                 continue;
             }
             $url = trim((string) ($l['url'] ?? ''));
-            if ($url === '' || mb_strlen($url) > self::URL_MAX || ! preg_match('#^https?://[^\s/$.?\#][^\s]*$#i', $url)) {
+            if ($url === '' || mb_strlen($url) > self::URL_MAX || ! preg_match('#^https?://[^\s/$.?\#][^\s]*$#i', $url) || ! self::validHost($url)) {
                 continue;
             }
             if (isset($seen[$url])) {
@@ -42,6 +42,23 @@ class CriterionLinks
         }
 
         return $out;
+    }
+
+    /**
+     * A real host name: labels of letters (any script), digits and inner hyphens, with or without dots
+     * (example.com, wiki.leasoft.co, an intranet "wiki", localhost, 10.0.0.1, сайт.укр) or an IPv6 address.
+     * "https://not%20a%20url/" (spaces typed into the field) is not. Also checked on read, so it must
+     * not drop links saved before: it only rejects what no browser could open.
+     * The same rule as WEB_HOST in resources/js/utils/templateSkill.ts.
+     */
+    public static function validHost(string $url): bool
+    {
+        $host = parse_url($url, PHP_URL_HOST);
+
+        return is_string($host) && preg_match(
+            '/^((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)*[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?|\[[0-9a-f:.]+\])$/iu',
+            $host
+        ) === 1;
     }
 
     /** The criterion's links when it has any: merge into an item array. */

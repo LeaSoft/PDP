@@ -29,7 +29,7 @@ foreach (['register', 'forgot-password', 'reset-password/{token}', 'user/confirm
     Route::get($uri, fn () => to_route('login'));
 }
 
-foreach (['login', 'register', 'forgot-password', 'user/confirm-password'] as $uri) {
+foreach (['login', 'register', 'forgot-password', 'reset-password', 'user/confirm-password'] as $uri) {
     Route::post($uri, fn () => abort(404));
 }
 

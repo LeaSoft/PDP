@@ -73,7 +73,8 @@ onBeforeUnmount(() => {
             </div>
         </div>
 
-        <p v-if="level" class="flex-1 text-sm text-muted-foreground">
+        <!-- min-w: on a narrow screen the hint wraps to its own line instead of a 1–2 word column -->
+        <p v-if="level" class="min-w-56 flex-1 text-sm text-muted-foreground">
             <template v-if="!level.at_max"
                 >Create a PDP to start growing to {{ nextTitle }}.</template
             >

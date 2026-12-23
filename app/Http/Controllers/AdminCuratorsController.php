@@ -7,10 +7,14 @@ use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class AdminCuratorsController extends Controller
 {
+    /** One nudge per mentor in this many hours, from any admin: a second click doesn't spam them. */
+    public const NUDGE_COOLDOWN_HOURS = 24;
+
     /**
      * GET /admin/curators.json — list curators with aggregates
      * Filters: overloaded=1 (pending_entries_count > threshold)
@@ -28,6 +32,11 @@ class AdminCuratorsController extends Controller
         $allowedSort = ['curator_name','total_assigned_users','pending_entries_count','avg_approval_time_days'];
         if (!in_array($sortBy, $allowedSort, true)) $sortBy = 'pending_entries_count';
 
+        // Whole days from an entry to its approval: MySQL in the app, SQLite in the tests
+        $approvalDays = DB::getDriverName() === 'sqlite'
+            ? 'CAST(julianday(p.updated_at) - julianday(p.created_at) AS INTEGER)'
+            : 'TIMESTAMPDIFF(DAY, p.created_at, p.updated_at)';
+
         // Build base aggregates per curator
         $base = DB::table('users as u')
             ->select([
@@ -35,7 +44,8 @@ class AdminCuratorsController extends Controller
                 'u.name as curator_name',
                 DB::raw('COUNT(DISTINCT d.user_id) as total_assigned_users'),
                 DB::raw('COALESCE(SUM(CASE WHEN p.status = "pending" THEN 1 ELSE 0 END),0) as pending_entries_count'),
-                DB::raw('COALESCE(AVG(CASE WHEN p.approved = 1 THEN TIMESTAMPDIFF(DAY, p.created_at, p.updated_at) END), 0) as avg_approval_time_days'),
+                DB::raw("COALESCE(AVG(CASE WHEN p.approved = 1 THEN {$approvalDays} END), 0) as avg_approval_time_days"),
+                DB::raw("(SELECT MAX(l.created_at) FROM admin_action_logs l WHERE l.action = 'nudge_curator' AND l.target_type = 'user' AND l.target_id = u.id) as last_nudged_at"),
             ])
             ->join('pdp_curators as c', 'c.user_id', '=', 'u.id')
             ->join('pdps as d', fn ($j) => $j->on('d.id', '=', 'c.pdp_id')->whereNull('d.deleted_at'))
@@ -69,6 +79,8 @@ class AdminCuratorsController extends Controller
                 'total_assigned_users' => (int)$r->total_assigned_users,
                 'pending_entries_count' => (int)$r->pending_entries_count,
                 'avg_approval_time_days' => (float)$r->avg_approval_time_days,
+                // Stored in UTC: sent with the zone. The button waits NUDGE_COOLDOWN_HOURS after it
+                'last_nudged_at' => $r->last_nudged_at ? Carbon::parse((string) $r->last_nudged_at, 'UTC')->toIso8601String() : null,
             ]);
 
         return response()->json([
@@ -77,6 +89,7 @@ class AdminCuratorsController extends Controller
                 'total' => (int)$total,
                 'page' => $page,
                 'per_page' => $perPage,
+                'nudge_cooldown_hours' => self::NUDGE_COOLDOWN_HOURS,
             ],
         ]);
     }
@@ -86,6 +99,18 @@ class AdminCuratorsController extends Controller
      */
     public function nudge(Request $request, User $user)
     {
+        $last = AdminActionLog::query()
+            ->where('action', 'nudge_curator')
+            ->where('target_type', 'user')
+            ->where('target_id', (int) $user->id)
+            ->where('created_at', '>', now()->subHours(self::NUDGE_COOLDOWN_HOURS))
+            ->exists();
+        abort_if(
+            $last,
+            Response::HTTP_TOO_MANY_REQUESTS,
+            "{$user->name} was already nudged in the last ".self::NUDGE_COOLDOWN_HOURS.' hours. Try again later.'
+        );
+
         // Send in-app notification
         app(NotificationService::class)->send(
             (int)$user->id,

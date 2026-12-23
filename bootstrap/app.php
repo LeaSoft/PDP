@@ -10,8 +10,11 @@ use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -45,5 +48,20 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // A signed-in user opening a page they may not see (403) or that doesn't exist (404)
+        // gets it in the app layout with a way back. JSON requests and guests keep the usual answer.
+        $exceptions->respond(function (SymfonyResponse $response, Throwable $e, Request $request) {
+            $status = $response->getStatusCode();
+            if (! in_array($status, [403, 404], true) || $request->expectsJson() || ! $request->user()) {
+                return $response;
+            }
+
+            // In case the error came before HandleInertiaRequests ran: the layout needs its props
+            // (`auth` and the rest), without them it renders a blank page
+            Inertia::share(app(HandleInertiaRequests::class)->share($request));
+
+            return Inertia::render('Error', ['status' => $status])
+                ->toResponse($request)
+                ->setStatusCode($status);
+        });
     })->create();

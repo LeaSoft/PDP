@@ -1,3 +1,4 @@
+/** "21.10.2026 14:05": date and time in Kyiv time, the same date format as formatKyivDate */
 export function formatKyivDateTime(input?: string | number | Date): string {
   if (!input) return ''
   const d = new Date(input)
@@ -13,7 +14,7 @@ export function formatKyivDateTime(input?: string | number | Date): string {
   }).formatToParts(d)
   const map: Record<string, string> = {}
   for (const p of parts) map[p.type] = p.value
-  return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}`
+  return `${map.day}.${map.month}.${map.year} ${map.hour}:${map.minute}`
 }
 
 /** "21.10.2026": the date only, in Kyiv time */

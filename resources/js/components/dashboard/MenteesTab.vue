@@ -4,6 +4,7 @@
 import LevelProgress from '@/components/dashboard/LevelProgress.vue';
 import { formatKyivDate } from '@/utils/date';
 import { etaIsOverdue } from '@/utils/eta';
+import { initials as initialsOf } from '@/utils/initials';
 import { Link } from '@inertiajs/vue3';
 import { Check, ChevronRight, ListChecks, Plus } from 'lucide-vue-next';
 import { computed } from 'vue';
@@ -62,13 +63,7 @@ const daysSince = (iso: string | null) =>
 // Older than STALE_DAYS, to the millisecond (7 days and 2 hours is older than 7 days)
 const isStale = (iso: string | null) =>
     !!iso && Date.now() - new Date(iso).getTime() > STALE_DAYS * DAY;
-const initials = (name: string) =>
-    name
-        .split(/[\s@.]+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((w) => w[0]!.toUpperCase())
-        .join('');
+const initials = (name: string) => initialsOf({ name });
 
 const waitingTotal = computed(() =>
     list.value.reduce((n, p) => n + p.waiting, 0),

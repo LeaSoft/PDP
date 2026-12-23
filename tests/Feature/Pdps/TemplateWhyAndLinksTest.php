@@ -30,6 +30,10 @@ class TemplateWhyAndLinksTest extends TestCase
                     ['text' => 'Built a Postman collection', 'links' => [
                         ['title' => 'Postman: Environments', 'url' => 'https://learning.postman.com/docs/environments'],
                         ['title' => 'Bad', 'url' => 'javascript:alert(1)'],
+                        // "not a url" typed into the field: not a real host
+                        ['title' => 'Broken', 'url' => 'https://not%20a%20url/'],
+                        // An intranet host without a dot is a real address
+                        ['title' => 'Wiki', 'url' => 'http://wiki/onboarding'],
                         ['title' => 'Repeat', 'url' => 'https://learning.postman.com/docs/environments'],
                     ]],
                     ['text' => 'Reported 5 back-end defects', 'done' => true, 'comment' => 'x'],
@@ -49,6 +53,7 @@ class TemplateWhyAndLinksTest extends TestCase
         $this->assertSame([
             ['text' => 'Built a Postman collection', 'links' => [
                 ['title' => 'Postman: Environments', 'url' => 'https://learning.postman.com/docs/environments'],
+                ['title' => 'Wiki', 'url' => 'http://wiki/onboarding'],
             ]],
             // No progress in a template
             ['text' => 'Reported 5 back-end defects'],

@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\ProfessionalLevelService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class AdminUsersController extends Controller
@@ -87,7 +88,8 @@ class AdminUsersController extends Controller
                     'super_admin' => (bool) $r->super_admin,
                     'is_moderator' => (bool) $r->is_moderator,
                     'google_linked' => (bool) $r->google_linked,
-                    'last_activity_at' => $r->last_activity_at,
+                    // Stored in UTC: sent with the zone, or the browser reads it as local time
+                    'last_activity_at' => $r->last_activity_at ? Carbon::parse((string) $r->last_activity_at, 'UTC')->toIso8601String() : null,
                     'pdp_count' => (int) $r->pdp_count,
                 ];
             });
