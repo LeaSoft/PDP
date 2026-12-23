@@ -12,6 +12,14 @@ Schedule::command('model:prune', ['--model' => [\App\Models\ActivityLog::class]]
     ->onOneServer()
     ->withoutOverlapping();
 
+// Mentors: a reminder of entries waiting for their approval for more than a week (in the bell)
+Schedule::command('pdp:remind-waiting-approvals')
+    ->weekdays()
+    ->dailyAt('10:00')
+    ->timezone('Europe/Kyiv')
+    ->onOneServer()
+    ->withoutOverlapping();
+
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');

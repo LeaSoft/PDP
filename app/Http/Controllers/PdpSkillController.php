@@ -196,6 +196,8 @@ class PdpSkillController extends Controller
         ]);
 
         $entry = $this->whileOpen($pdp, fn () => $this->service->addProgress($skill, $index, $request->user()->id, $data['note']));
+        app(NotificationService::class)->entryForMentors($pdp, $skill, $index, (int) $entry->id, $request->user(), resubmitted: false);
+
         return response()->json($entry->load('user:id,name,email'), Response::HTTP_CREATED);
     }
 
@@ -286,7 +288,13 @@ class PdpSkillController extends Controller
             'note' => ['required','string'],
         ]);
 
+        // A returned entry goes back to the mentors (pending again): they are told; editing a waiting one is not news
+        $wasReturned = $entry->status === 'rejected';
         $entry = $this->service->updateProgressNote($skill, $index, $entry, $data['note']);
+        if ($wasReturned && $entry->status === 'pending') {
+            app(NotificationService::class)->entryForMentors($pdp, $skill, $index, (int) $entry->id, $request->user(), resubmitted: true);
+        }
+
         return response()->json($entry);
     }
 
