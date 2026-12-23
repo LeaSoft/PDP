@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AdminActionLog;
 use App\Models\User;
+use App\Services\NotificationService;
 use App\Services\ProfessionalLevelService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -119,7 +120,19 @@ class AdminUsersController extends Controller
             return response()->json(['message' => 'You cannot remove your own admin role'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
+        $before = ['super_admin' => (bool) $user->super_admin, 'is_moderator' => (bool) $user->is_moderator];
         $user->forceFill($roles)->save();
+
+        // The person is told about each role they got or lost
+        $texts = [
+            'is_moderator' => ['You are a moderator now: you can create and edit skill templates and set levels', 'You are no longer a moderator'],
+            'super_admin' => ['You are an admin now: the Admin panel is open to you', 'You are no longer an admin'],
+        ];
+        foreach ($roles as $role => $on) {
+            if ((bool) $on !== $before[$role]) {
+                app(NotificationService::class)->forPerson((int) $user->id, $request->user(), 'Your role changed', $texts[$role][$on ? 0 : 1]);
+            }
+        }
 
         AdminActionLog::create([
             'admin_user_id' => (int) $request->user()->id,

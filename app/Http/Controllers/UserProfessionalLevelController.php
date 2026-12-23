@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AdminActionLog;
 use App\Models\User;
+use App\Services\NotificationService;
 use App\Services\ProfessionalLevelService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -95,6 +96,15 @@ class UserProfessionalLevelController extends Controller
             'target_id' => (int) $user->id,
             'meta' => ['from' => $previous, 'to' => $target['key']],
         ]);
+        if ($previous !== $target['key']) {
+            app(NotificationService::class)->forPerson(
+                (int) $user->id,
+                $actor,
+                'Your level changed',
+                ($actor->name ?: 'A moderator')." set your professional level to {$target['title']}",
+                '/dashboard',
+            );
+        }
 
         $data = $this->service->current($user);
         $data['levels'] = $levels;
@@ -141,6 +151,16 @@ class UserProfessionalLevelController extends Controller
             'target_id' => (int) $user->id,
             'meta' => ['from' => $previous, 'to' => $key],
         ]);
+        if ($previous !== $key) {
+            $title = collect($levels)->firstWhere('key', $key)['title'] ?? $key;
+            app(NotificationService::class)->forPerson(
+                (int) $user->id,
+                $actor,
+                'Your level changed',
+                ($actor->name ?: 'A moderator')." set your starting level to {$title}",
+                '/dashboard',
+            );
+        }
 
         $data = $this->service->current($user);
         $data['levels'] = $levels;

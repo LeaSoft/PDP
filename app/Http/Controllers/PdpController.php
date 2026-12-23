@@ -259,10 +259,13 @@ class PdpController extends Controller
 
         // Do not allow duplicate or assigning the owner redundantly
         if ($user->id !== $pdp->user_id) {
-            DB::transaction(function () use ($pdp, $user) {
+            $added = DB::transaction(function () use ($pdp, $user) {
                 $pdp->lockOpen();
-                $pdp->curators()->syncWithoutDetaching([$user->id]);
+
+                return $pdp->curators()->syncWithoutDetaching([$user->id])['attached'];
             });
+            // Only someone who wasn't a mentor yet is told
+            app(NotificationService::class)->addedAsMentor($pdp, $added, (int) $request->user()->id);
         }
 
         return response()->json(['status' => 'ok', 'curator' => $user->only(['id', 'name', 'email'])]);
@@ -405,6 +408,7 @@ class PdpController extends Controller
 
         if (! $isDraft) {
             $this->notifyCreatedFor($pdp, $me);
+            app(NotificationService::class)->addedAsMentor($pdp, $mentorIds, $me);
         }
 
         return response()->json($this->withDraftPeople($pdp->fresh()->loadCount('skills')), Response::HTTP_CREATED);
@@ -437,6 +441,7 @@ class PdpController extends Controller
         });
 
         $this->notifyCreatedFor($pdp, $me);
+        app(NotificationService::class)->addedAsMentor($pdp->fresh(), $mentorIds, $me);
 
         return response()->json($pdp->fresh()->loadCount('skills'));
     }
@@ -646,6 +651,13 @@ class PdpController extends Controller
 
             return $fresh;
         });
+        app(NotificationService::class)->pdpChanged(
+            $pdp,
+            (int) $request->user()->id,
+            'PDP closed',
+            ($request->user()->name ?: 'Someone')." closed the PDP “{$pdp->title}”",
+            "/pdps/{$pdp->id}",
+        );
 
         return response()->json($pdp->load('closedBy:id,name'));
     }
@@ -661,6 +673,13 @@ class PdpController extends Controller
 
             return $fresh;
         });
+        app(NotificationService::class)->pdpChanged(
+            $pdp,
+            (int) $request->user()->id,
+            'PDP reopened',
+            ($request->user()->name ?: 'Someone')." reopened the PDP “{$pdp->title}”",
+            "/pdps/{$pdp->id}",
+        );
 
         return response()->json($pdp);
     }
@@ -729,7 +748,7 @@ class PdpController extends Controller
     {
         // Read again under a lock: a draft published meanwhile (new owner, no longer a
         // draft) is not taken for a draft and erased
-        DB::transaction(function () use ($pdp, $request) {
+        $deleted = DB::transaction(function () use ($pdp, $request) {
             $fresh = Pdp::query()->lockForUpdate()->findOrFail($pdp->id);
             // Only owner can delete the PDP (curators may still edit it)
             abort_unless($fresh->user_id === $request->user()->id, Response::HTTP_FORBIDDEN);
@@ -737,7 +756,7 @@ class PdpController extends Controller
             if ($fresh->is_draft) {
                 $fresh->forceDelete();
 
-                return;
+                return null;
             }
             $data = $request->validate([
                 'reason' => ['required', 'string', 'in:'.implode(',', array_keys(Pdp::DELETE_REASONS))],
@@ -758,7 +777,19 @@ class PdpController extends Controller
                 'delete_comment' => $comment !== '' ? $comment : null,
             ])->save();
             $fresh->delete();
+
+            return $fresh;
         });
+        // Its mentors lose it from their lists: they are told why (a draft was only its creator's)
+        if ($deleted) {
+            app(NotificationService::class)->pdpChanged(
+                $deleted,
+                (int) $request->user()->id,
+                'PDP deleted',
+                ($request->user()->name ?: 'The owner')." deleted the PDP “{$deleted->title}”: ".(Pdp::DELETE_REASONS[$deleted->delete_reason] ?? 'Other'),
+                null,
+            );
+        }
 
         return response()->noContent();
     }
@@ -791,10 +822,14 @@ class PdpController extends Controller
         if ($user->id === $pdp->user_id) {
             return response()->json(['message' => 'Cannot remove the owner from mentors'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
-        DB::transaction(function () use ($pdp, $user) {
+        $removed = DB::transaction(function () use ($pdp, $user) {
             $pdp->lockOpen();
-            $pdp->curators()->detach($user->id);
+
+            return $pdp->curators()->detach($user->id);
         });
+        if ($removed) {
+            app(NotificationService::class)->removedAsMentor($pdp, (int) $user->id, $request->user());
+        }
 
         return response()->noContent();
     }

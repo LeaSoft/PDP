@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Pdp;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
@@ -49,12 +50,22 @@ class AdminDeletedPdpsController extends Controller
     /** POST /admin/deleted-pdps/{pdp}/restore.json — back for its owner and mentors, as it was. */
     public function restore(Request $request, Pdp $pdp)
     {
-        DB::transaction(function () use ($pdp) {
+        $restored = DB::transaction(function () use ($pdp) {
             $fresh = Pdp::withTrashed()->lockForUpdate()->findOrFail($pdp->id);
             abort_unless($fresh->trashed(), Response::HTTP_UNPROCESSABLE_ENTITY, 'The PDP is not deleted');
             $fresh->restore();
             $fresh->forceFill(['deleted_by_id' => null, 'delete_reason' => null, 'delete_comment' => null])->save();
+
+            return $fresh;
         });
+        // Back in the lists of its owner and mentors: they are told
+        app(NotificationService::class)->pdpChanged(
+            $restored,
+            (int) $request->user()->id,
+            'PDP restored',
+            "An admin restored the deleted PDP “{$restored->title}”",
+            "/pdps/{$restored->id}",
+        );
 
         return response()->json(['status' => 'ok']);
     }

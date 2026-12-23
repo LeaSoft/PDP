@@ -43,6 +43,7 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: 'retry'): void }>();
 
 /** "Waiting" marks entries older than this */
+// The same days as the mentors' reminder (RemindWaitingApprovals::STALE_DAYS)
 const STALE_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
 
