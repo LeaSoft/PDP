@@ -557,7 +557,11 @@ function etaClass(s: PdpSkill) {
             </p>
         </div>
 
-        <p class="mt-3.5 text-[13px] text-muted-foreground">
+        <!-- About criteria: only when there are skills with criteria to tick -->
+        <p
+            v-if="skills.length"
+            class="mt-3.5 text-[13px] text-muted-foreground"
+        >
             Tick a criterion when it’s done. Click its text to add a progress
             entry for the mentor.
         </p>

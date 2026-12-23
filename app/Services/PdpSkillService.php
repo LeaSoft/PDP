@@ -11,6 +11,7 @@ use App\Support\CriterionLinks;
 use App\Support\ProgressFiles;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -516,7 +517,8 @@ class PdpSkillService
                 ],
                 'note' => (string)$row->note,
                 'files' => $files->get((int) $row->id, collect())->values(),
-                'created_at' => (string)$row->created_at,
+                // Stored in UTC: sent with the zone, or the browser reads it as local time
+                'created_at' => $row->created_at ? Carbon::parse((string) $row->created_at, 'UTC')->toIso8601String() : null,
                 'owner' => [
                     'id' => (int)($row->owner_id ?? 0),
                     'name' => $row->owner_name,
@@ -559,7 +561,8 @@ class PdpSkillService
                 ],
                 'note' => (string)$row->note,
                 'files' => $files->get((int) $row->id, collect())->values(),
-                'created_at' => (string)$row->created_at,
+                // Stored in UTC: sent with the zone, or the browser reads it as local time
+                'created_at' => $row->created_at ? Carbon::parse((string) $row->created_at, 'UTC')->toIso8601String() : null,
                 'owner' => [
                     'id' => (int)($row->owner_id ?? 0),
                     'name' => $row->owner_name,

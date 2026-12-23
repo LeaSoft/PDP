@@ -22,13 +22,23 @@ export function criteriaToEditor(json?: string | null): EditorCriterion[] {
     }));
 }
 
+// A real host name: labels of letters, digits and inner hyphens, with or without dots
+// ("wiki.leasoft.co", an intranet "wiki", localhost, 10.0.0.1) or an IPv6 address.
+// The same rule as CriterionLinks::validHost() on the server
+const WEB_HOST =
+    /^((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)*[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?|\[[0-9a-f:.]+\])$/iu;
+
 /** A typed address without a scheme ("wiki.leasoft.co/…") becomes https://… */
 export function normalizeUrl(raw: string): string | null {
     const s = raw.trim();
     if (!s) return null;
     // "scheme:" is kept as typed (mailto:, javascript: are then rejected), but
     // "host:8443/…" is a host with a port, not a scheme
-    return safeUrl(/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s) ? s : `https://${s}`);
+    const url = safeUrl(
+        /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s) ? s : `https://${s}`,
+    );
+    // new URL() accepts "https://not a url" as the host "not%20a%20url": not a web address
+    return url && WEB_HOST.test(new URL(url).hostname) ? url : null;
 }
 
 /**

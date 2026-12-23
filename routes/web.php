@@ -217,3 +217,9 @@ Route::prefix('admin')
         Route::post('/users/{user}/login-as.json', [AdminImpersonationController::class, 'start'])->whereNumber('user');
         Route::get('/pdps.json', [AdminPdpsController::class, 'index']);
     });
+
+// An unknown address: without this it is answered before the session starts, so a signed-in user
+// would get the bare framework page. Here bootstrap/app.php shows it in the app layout (Error.vue).
+// GET only: another method to an unknown address gets 405 (an ANY route would turn the 405 of a
+// known address, e.g. PUT /settings/password, into 404).
+Route::fallback(fn () => abort(404));

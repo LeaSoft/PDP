@@ -37,9 +37,19 @@ function typeClass(type: Toast['type']) {
 
 <template>
   <Teleport to="body">
-    <div class="pointer-events-none fixed inset-0 z-[60] flex flex-col items-end gap-2 p-4">
-      <transition-group name="list" tag="div" class="ml-auto flex w-full max-w-sm flex-col gap-2">
-        <div v-for="t in toasts" :key="t.id" class="pointer-events-auto overflow-hidden rounded-lg border shadow-lg" :class="typeClass(t.type)">
+    <!-- Bottom centre, as in the prototype. A toast never blocks a click: only its ✕ takes clicks,
+         the rest lets them through to what is under it (header buttons, a modal's footer) -->
+    <div class="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex flex-col items-center p-4">
+      <transition-group name="list" tag="div" class="flex w-full max-w-sm flex-col gap-2" aria-live="polite" aria-relevant="additions">
+        <div
+          v-for="t in toasts"
+          :key="t.id"
+          class="overflow-hidden rounded-lg border shadow-lg"
+          :class="typeClass(t.type)"
+          :role="t.type === 'error' ? 'alert' : 'status'"
+          aria-atomic="true"
+          data-toast
+        >
           <div class="flex items-start gap-3 p-3">
             <div class="mt-0.5">
               <!-- Minimal outline icons using currentColor -->
@@ -64,7 +74,7 @@ function typeClass(type: Toast['type']) {
               <div v-if="t.title" class="text-sm font-medium">{{ t.title }}</div>
               <div class="text-sm opacity-90 whitespace-pre-line">{{ t.message }}</div>
             </div>
-            <button class="rounded p-1 text-sm opacity-60 hover:opacity-100" @click="removeToast(t.id)">✕</button>
+            <button type="button" class="pointer-events-auto rounded p-1 text-sm opacity-60 hover:opacity-100" aria-label="Dismiss" @click="removeToast(t.id)">✕</button>
           </div>
         </div>
       </transition-group>

@@ -51,7 +51,7 @@ export function fileLink(f: ProgressFile): { href: string; tab: boolean } {
     return { href: `${f.url}?download=1`, tab: false };
 }
 
-/** Shown with an entry's files in the image viewer: "Helen · 2026-11-03 14:00" */
+/** Shown with an entry's files in the image viewer: "Helen · 03.11.2026 14:00" */
 export function entryCaption(
     author: string | null | undefined,
     when: string,

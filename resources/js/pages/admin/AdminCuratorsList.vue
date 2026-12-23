@@ -2,7 +2,8 @@
 import AdminTable from '@/components/admin/AdminTable.vue';
 import { notifyError, notifySuccess } from '@/composables/useNotify';
 import AdminLayout from '@/layouts/AdminLayout.vue';
-import { fetchJson } from '@/lib/csrf';
+import { fetchJson, jsonErrorMessage } from '@/lib/csrf';
+import { formatKyivDateTime } from '@/utils/date';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { onMounted, ref, watch } from 'vue';
 
@@ -12,11 +13,14 @@ type Row = {
     total_assigned_users: number;
     pending_entries_count: number;
     avg_approval_time_days: number;
+    /** The last nudge, from any admin (ISO); the next one waits nudgeCooldownHours */
+    last_nudged_at: string | null;
 };
 
 const loading = ref(false);
 const rows = ref<Row[]>([]);
 const total = ref(0);
+const nudgeCooldownHours = ref(24);
 const pageNum = ref(1);
 const perPage = ref(20);
 const sortBy = ref('pending_entries_count');
@@ -55,6 +59,9 @@ async function load() {
         const res = await fetchJson(`/admin/curators.json?${qs}`);
         rows.value = Array.isArray(res?.data) ? res.data : [];
         total.value = Number(res?.meta?.total || 0);
+        nudgeCooldownHours.value = Number(
+            res?.meta?.nudge_cooldown_hours || nudgeCooldownHours.value,
+        );
         // Said for what was loaded (not the field being typed in); a page past
         // the end isn't "no data"
         const shown = new URLSearchParams(qs);
@@ -94,17 +101,26 @@ onMounted(() => {
     load();
 });
 
+/** Nudged less than nudgeCooldownHours ago: the server would refuse another one */
+function recentlyNudged(row: Row): boolean {
+    if (!row.last_nudged_at) return false;
+    const at = new Date(row.last_nudged_at).getTime();
+    return Date.now() - at < nudgeCooldownHours.value * 3600 * 1000;
+}
+
 async function nudge(row: Row) {
-    if (nudgingCuratorId.value === row.curator_id) return;
+    if (nudgingCuratorId.value === row.curator_id || recentlyNudged(row))
+        return;
 
     nudgingCuratorId.value = row.curator_id;
     try {
         await fetchJson(`/admin/curators/${row.curator_id}/nudge.json`, {
             method: 'POST',
         });
+        row.last_nudged_at = new Date().toISOString();
         notifySuccess(`Nudge sent to mentor: ${row.curator_name}`);
     } catch (e: any) {
-        notifyError(e?.message || 'Failed to nudge mentor');
+        notifyError(jsonErrorMessage(e, 'Couldn’t nudge the mentor'));
     } finally {
         nudgingCuratorId.value = null;
     }
@@ -169,12 +185,27 @@ async function nudge(row: Row) {
                 <span v-else>0</span>
             </template>
             <template #cell:actions="{ row }">
-                <div class="text-right">
+                <div class="flex items-center justify-end gap-2">
+                    <span
+                        v-if="row.last_nudged_at"
+                        class="text-xs text-muted-foreground"
+                        data-test="last-nudged"
+                        >Nudged
+                        {{ formatKyivDateTime(row.last_nudged_at) }}</span
+                    >
                     <button
                         type="button"
                         class="rounded-md border bg-background px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                         :aria-label="`Nudge ${row.curator_name}`"
-                        :disabled="nudgingCuratorId === row.curator_id"
+                        :title="
+                            recentlyNudged(row)
+                                ? `One nudge in ${nudgeCooldownHours} hours`
+                                : undefined
+                        "
+                        :disabled="
+                            nudgingCuratorId === row.curator_id ||
+                            recentlyNudged(row)
+                        "
                         @click="nudge(row)"
                     >
                         {{

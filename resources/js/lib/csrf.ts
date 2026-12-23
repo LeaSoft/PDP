@@ -1,4 +1,4 @@
-// Lightweight CSRF helper for cross-domain setups with Laravel Sanctum
+// JSON requests with the CSRF token from the XSRF-TOKEN cookie
 
 export function getCookie(name: string): string | null {
   const value = `; ${document.cookie}`
@@ -8,19 +8,9 @@ export function getCookie(name: string): string | null {
 }
 
 export function getXsrfToken(): string | null {
-  // Laravel Sanctum issues XSRF-TOKEN cookie (URL encoded)
+  // Laravel sets the XSRF-TOKEN cookie (URL encoded)
   const token = getCookie('XSRF-TOKEN')
   return token
-}
-
-export async function ensureCsrfCookie(apiBase = ''): Promise<void> {
-  // Call Sanctum endpoint to set XSRF-TOKEN and session cookies
-  const url = `${apiBase}/sanctum/csrf-cookie`
-  await fetch(url, {
-    method: 'GET',
-    credentials: 'include',
-    headers: { 'Accept': 'application/json' },
-  })
 }
 
 export function apiBase(): string {
@@ -36,10 +26,7 @@ export async function fetchJson(path: string, options: RequestInit = {}): Promis
   const base = apiBase()
   const url = `${base}${path}`
   const isGet = !options.method || options.method.toUpperCase() === 'GET'
-  // For non-GET, ensure CSRF cookie exists first
-  if (!isGet) {
-    await ensureCsrfCookie(base)
-  }
+  // Laravel sets the XSRF-TOKEN cookie on every web response: it is sent back as X-XSRF-TOKEN
   const headers: HeadersInit = {
     'Accept': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
