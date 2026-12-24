@@ -292,7 +292,8 @@ const mentees = computed(() => {
                 </div>
             </div>
 
-            <div class="grid gap-6 lg:grid-cols-2">
+            <!-- grid-cols-1: one column as wide as the screen, so long truncated names shrink instead of widening it -->
+            <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <!-- Waiting for your approval -->
                 <section
                     data-tour="pending-approvals"
@@ -390,10 +391,12 @@ const mentees = computed(() => {
                     class="rounded-xl border p-5"
                     aria-labelledby="mentees-list-title"
                 >
-                    <div class="mb-3 flex items-center justify-between gap-2">
+                    <div
+                        class="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
+                    >
                         <h3
                             id="mentees-list-title"
-                            class="flex items-center gap-2 text-base font-semibold"
+                            class="flex items-center gap-2 text-base font-semibold whitespace-nowrap"
                         >
                             My mentees
                             <span
@@ -451,7 +454,7 @@ const mentees = computed(() => {
                                     >
                                 </span>
                                 <span
-                                    class="flex w-40 shrink-0 flex-col gap-1.5"
+                                    class="flex w-24 shrink-0 flex-col gap-1.5 sm:w-40"
                                 >
                                     <span class="flex items-center gap-2">
                                         <span
