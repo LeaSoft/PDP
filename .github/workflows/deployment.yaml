@@ -71,6 +71,17 @@ jobs:
       - name: 🎨 Assets | Build
         run: npm run build
 
+      # After the build: the Wayfinder routes and actions they import are generated there.
+      # Plain eslint, not npm run lint: that one runs --fix and would pass by rewriting files
+      - name: 🔍 ESLint | Check
+        run: npx eslint .
+
+      - name: 💅 Prettier | Check formatting
+        run: npm run format:check
+
+      - name: 🔷 vue-tsc | Type check
+        run: npx vue-tsc --noEmit
+
       # phpunit.xml gives the suite SQLite in memory over the .env values
       - name: 🧪 PHPUnit | Run the suite
         run: vendor/bin/phpunit

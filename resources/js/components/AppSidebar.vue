@@ -57,9 +57,7 @@ function writeCuratorStatusCache(value: boolean) {
 const isCurator = ref(readCuratorStatusCache());
 
 const { start: startTour } = useTour();
-const page = usePage<{
-    auth: { user: { super_admin?: boolean; is_moderator?: boolean } | null };
-}>();
+const page = usePage();
 const isSuperAdmin = computed(() => !!page.props.auth?.user?.super_admin);
 const isModerator = computed(() => !!page.props.auth?.user?.is_moderator);
 const { pendingApprovalsCount, loadPendingApprovalsCount } =
