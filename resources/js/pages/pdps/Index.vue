@@ -27,7 +27,7 @@ import { parseCriteriaItems, type CriterionLink } from '@/utils/criteria';
 import { formatKyivDate, formatKyivDateTime } from '@/utils/date';
 import { etaIsOverdue, formatEta } from '@/utils/eta';
 import { getLeaSoftLogoCircular } from '@/utils/images';
-import { ensurePdfUnicodeFont } from '@/utils/pdfFont';
+import { ensurePdfUnicodeFont, pdfFontName } from '@/utils/pdfFont';
 import {
     deleteEntryFile,
     entryCaption,
@@ -1024,23 +1024,13 @@ async function buildAnnexPdf(JsPDFCtor: any, data: any) {
     function ensureSpace(height: number) {
         if (y + height > pageHeight - margin) {
             doc.addPage();
-            // ensure font persists across pages
-            try {
-                doc.setFont(_pdfFontName, _pdfFontStyle);
-            } catch {}
             y = margin;
         }
     }
 
+    // The Unicode font when it loaded (both styles are registered), else Helvetica
     function setFontSafe(bold = false) {
-        try {
-            // Try to use our Unicode font for all text. Bold may not be available, so fall back to normal.
-            doc.setFont(_pdfFontName, bold ? 'bold' : _pdfFontStyle);
-        } catch {
-            try {
-                doc.setFont(_pdfFontName, _pdfFontStyle);
-            } catch {}
-        }
+        doc.setFont(pdfFontName(doc), bold ? 'bold' : 'normal');
     }
 
     function addText(text: string, size = 12, bold = false, extraSpacing = 6) {
@@ -1054,7 +1044,7 @@ async function buildAnnexPdf(JsPDFCtor: any, data: any) {
         y += lineHeight * lines.length + extraSpacing;
     }
 
-    function addHeading(text: string, level: 1) {
+    function addHeading(text: string, level: 1 | 2) {
         const size = level === 1 ? 18 : 14;
         addText(text, size, true, 10);
     }

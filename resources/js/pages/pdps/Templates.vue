@@ -20,7 +20,7 @@ interface TemplateItem {
 const templates = ref<TemplateItem[]>([]);
 const loading = ref(false);
 
-const page = usePage<{ auth: { user: { is_moderator: boolean } } }>();
+const page = usePage();
 const isModerator = computed(() =>
     Boolean(page.props.auth?.user?.is_moderator),
 );
