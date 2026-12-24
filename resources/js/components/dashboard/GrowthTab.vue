@@ -213,7 +213,11 @@ const mentorsText = (list: string[]) => list.join(', ');
                     >
                         PDP Progress
                     </h3>
-                    <div class="flex items-center gap-2">
+                    <!-- The select shrinks (a long PDP title must not widen the card or the page),
+                         so "Open PDP" stays inside the card -->
+                    <div
+                        class="flex w-full min-w-0 items-center gap-2 sm:w-auto"
+                    >
                         <label
                             for="growth-pdp"
                             class="text-sm text-muted-foreground"
@@ -222,7 +226,7 @@ const mentorsText = (list: string[]) => list.join(', ');
                         <select
                             id="growth-pdp"
                             v-model.number="selectedId"
-                            class="max-w-72 rounded-md border bg-background px-3 py-1.5 text-sm"
+                            class="w-full max-w-72 min-w-0 flex-1 rounded-md border bg-background px-3 py-1.5 text-sm sm:flex-initial"
                         >
                             <option
                                 v-for="p in data.pdps"
@@ -317,7 +321,7 @@ const mentorsText = (list: string[]) => list.join(', ');
                         v-if="focusSkills.length"
                         id="growth-focus-skills"
                         ref="focusGrid"
-                        class="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+                        class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3"
                         data-test="focus-skills"
                     >
                         <Link
@@ -453,7 +457,8 @@ const mentorsText = (list: string[]) => list.join(', ');
                 </template>
             </section>
 
-            <div class="grid gap-6 lg:grid-cols-2">
+            <!-- grid-cols-1: one column as wide as the screen, so long truncated names shrink instead of widening it -->
+            <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <!-- My PDPs -->
                 <section
                     class="rounded-xl border p-5"
