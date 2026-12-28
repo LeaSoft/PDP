@@ -1062,10 +1062,11 @@ async function buildAnnexPdf(JsPDFCtor: any, data: any) {
     ensureSpace(headerHeight);
     // Company logo from public/images (fallback to simple circle if missing)
     try {
-        const logo = await getLeaSoftLogoCircular(0);
+        // 160 px for a 40 pt logo is sharp in print; the original 1188 px made a 5 MB PDF
+        const logo = await getLeaSoftLogoCircular(160);
         if (logo) {
             // Draw the circular logo 40x40 at the left; keep title offset at +48 to align
-            doc.addImage(logo, 'PNG', margin, y, 40, 40);
+            doc.addImage(logo, 'PNG', margin, y, 40, 40, 'lea-logo', 'FAST');
         } else {
             doc.setFillColor(28, 100, 242);
             doc.circle(margin + 20, y + 20, 14, 'F');

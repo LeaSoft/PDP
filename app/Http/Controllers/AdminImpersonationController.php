@@ -8,6 +8,7 @@ use App\Support\Impersonation;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 /** "Login as" for super admins (debugging), and the way back. Both are logged. */
@@ -38,6 +39,8 @@ class AdminImpersonationController extends Controller
         Auth::guard('web')->login($user);
         $request->session()->put(Impersonation::KEY, (int) $admin->id);
         $request->session()->regenerate();
+        // Another person in this browser: Back must not show the admin's pages (config/inertia.php)
+        Inertia::clearHistory();
 
         return response()->json(['redirect' => '/dashboard']);
     }
@@ -55,6 +58,8 @@ class AdminImpersonationController extends Controller
         Impersonation::end($request);
         Auth::guard('web')->login($admin);
         $request->session()->regenerate();
+        // Back must not show the other person's pages (config/inertia.php)
+        Inertia::clearHistory();
 
         AdminActionLog::create([
             'admin_user_id' => (int) $admin->id,

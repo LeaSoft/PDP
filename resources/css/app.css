@@ -87,6 +87,12 @@
             'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
             'Noto Color Emoji';
     }
+
+    /* The dark theme's red is dark enough for white text on red buttons, but as
+       text on the dark page it reads at 3:1 (errors, warnings): text gets a lighter red */
+    .dark .text-destructive {
+        color: hsl(0 85% 66%);
+    }
 }
 
 :root {

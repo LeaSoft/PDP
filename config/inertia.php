@@ -49,4 +49,22 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | History
+    |--------------------------------------------------------------------------
+    |
+    | Inertia keeps each page's props in the browser history. Encrypted, they
+    | become unreadable once the history is cleared (sign-out, "Log in as"), so
+    | Back loads the page from the server again (the sign-in page after a
+    | sign-out) instead of showing the previous person's data. Needs HTTPS or
+    | localhost (crypto.subtle): over plain HTTP elsewhere HandleInertiaRequests
+    | turns it off for the request, as Inertia would otherwise stop navigating.
+    |
+    */
+
+    'history' => [
+        'encrypt' => (bool) env('INERTIA_ENCRYPT_HISTORY', true),
+    ],
+
 ];

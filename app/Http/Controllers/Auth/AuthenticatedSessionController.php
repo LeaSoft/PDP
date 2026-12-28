@@ -38,6 +38,8 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        // Back after signing out must not show the account's pages (config/inertia.php)
+        Inertia::clearHistory();
 
         return redirect('/');
     }

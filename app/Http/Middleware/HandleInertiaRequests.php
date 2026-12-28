@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Support\Impersonation;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -35,8 +36,26 @@ class HandleInertiaRequests extends Middleware
      *
      * @return array<string, mixed>
      */
+    /** A secure context in the browser: production (always HTTPS), an HTTPS request or localhost. */
+    private function browserCanEncrypt(Request $request): bool
+    {
+        $host = $request->getHost();
+
+        return app()->isProduction()
+            || $request->secure()
+            || in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true)
+            || str_ends_with($host, '.localhost');
+    }
+
     public function share(Request $request): array
     {
+        // History encryption (config/inertia.php) needs the browser's crypto.subtle: HTTPS or
+        // localhost. Over plain HTTP elsewhere (a phone on the LAN IP) Inertia can't make a key
+        // and every visit hangs, so there the history stays plain
+        if (config('inertia.history.encrypt')) {
+            Inertia::encryptHistory($this->browserCanEncrypt($request));
+        }
+
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
 
         return [

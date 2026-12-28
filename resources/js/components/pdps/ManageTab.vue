@@ -434,7 +434,6 @@ function etaClass(s: PdpSkill) {
                     v-for="s in [...openSkills, ...doneSkills]"
                     :key="s.id"
                     class="relative mt-3 rounded-[10px] border px-1 py-1.5"
-                    :class="s.status === 'Done' ? 'opacity-60' : ''"
                     data-test="skill-card"
                 >
                     <div

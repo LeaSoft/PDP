@@ -47,12 +47,16 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       >
         <slot />
 
-        <DialogClose
-          class="absolute top-4 right-4 z-20 p-0.5 transition-colors rounded-md hover:bg-secondary"
-        >
-          <X class="w-4 h-4" />
-          <span class="sr-only">Close</span>
-        </DialogClose>
+        <!-- A long dialog scrolls inside the overlay (on a phone): the close button
+             sticks to the top like the dialogs' sticky headers instead of scrolling away -->
+        <div class="pointer-events-none absolute inset-0 z-20">
+          <DialogClose
+            class="pointer-events-auto sticky top-4 mt-4 mr-4 ml-auto block w-fit p-0.5 transition-colors rounded-md hover:bg-secondary"
+          >
+            <X class="w-4 h-4" />
+            <span class="sr-only">Close</span>
+          </DialogClose>
+        </div>
       </DialogContent>
     </DialogOverlay>
   </DialogPortal>

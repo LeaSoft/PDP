@@ -12,7 +12,9 @@ defineProps<PageHeaderProps>();
 <template>
     <AppShell variant="sidebar">
         <AppSidebar />
-        <AppContent variant="sidebar" class="overflow-x-clip md:border">
+        <!-- min-w-0: as a flex item the content would otherwise grow to its widest
+             child (a wide admin table, a long title) and push the page sideways -->
+        <AppContent variant="sidebar" class="min-w-0 overflow-x-clip md:border">
             <ImpersonationBanner />
             <AppSidebarHeader
                 :title="title"
