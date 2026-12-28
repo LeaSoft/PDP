@@ -112,3 +112,7 @@ COPY --from=prod /var/www/html/public /var/www/html/public
 
 # Nginx config
 COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+
+# Docker marks the container unhealthy when nginx stops answering; Traefik routes healthy ones only
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["wget", "-q", "--spider", "http://127.0.0.1/nginx-health"]

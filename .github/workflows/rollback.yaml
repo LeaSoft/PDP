@@ -1,0 +1,99 @@
+name: ⏪ PDP | Rollback
+
+# By hand: the commit whose images come back. The schema stays as it is
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: The full commit SHA of the release to bring back, an image tag in GHCR
+        type: string
+        required: true
+
+# No token rights unless the job asks for them
+permissions: {}
+
+# Shares the lock of the deploy job, so a rollback never races a deploy
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: ⏪ Rollback | production to ${{ inputs.image_tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://pdp.leasoft.co
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: 🔐 SSH | Roll back to ${{ inputs.image_tag }}
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          REPOSITORY: ${{ github.repository }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          port: ${{ secrets.SERVER_PORT }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          # The server's host key; an empty secret leaves it unchecked
+          fingerprint: ${{ secrets.SERVER_FINGERPRINT }}
+          envs: IMAGE_TAG,REPOSITORY,GHCR_USER,GHCR_TOKEN
+          script: |
+            set -euo pipefail
+
+            [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]] || { echo "❌ Rollback | Not a full commit SHA: $IMAGE_TAG"; exit 1; }
+
+            # This run's sign-in lives in its own directory and goes with it: nothing stays on the server
+            DOCKER_CONFIG="$(mktemp -d)"
+            export DOCKER_CONFIG
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+            cd "/pdp/PDP"
+
+            echo "🔄 Git | Check out $IMAGE_TAG..."
+            git -c credential.helper= \
+              -c credential.helper='!f() { echo username=x-access-token; echo "password=$GHCR_TOKEN"; }; f' \
+              fetch --quiet "https://github.com/$REPOSITORY.git" "+refs/heads/main:refs/remotes/origin/main"
+            git reset --quiet --hard "$IMAGE_TAG"
+
+            echo "🔑 GHCR | Sign in..."
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+            COMPOSE="docker compose -f docker-compose.prod.yaml"
+
+            echo "📥 Compose | Pull $IMAGE_TAG..."
+            $COMPOSE pull php nginx
+
+            echo "🚀 Compose | Restart services..."
+            $COMPOSE up -d --no-deps php scheduler nginx
+
+            echo "✅ Rollback | PDP runs $IMAGE_TAG again"
+
+      # Through Cloudflare and the proxy. A release from before the version was reported
+      # passes on "ok" alone, with a warning
+      - name: 🩺 Health | The public address answers with that commit
+        env:
+          URL: https://pdp.leasoft.co/api/health
+          SHA: ${{ inputs.image_tag }}
+        run: |
+          for _ in $(seq 24); do
+            body="$(curl -sS -m 10 "$URL" 2>/dev/null || true)"
+            if printf '%s' "$body" | grep -q '"status":"ok"'; then
+              if printf '%s' "$body" | grep -q "\"version\":\"$SHA\""; then
+                echo "🩺 $body" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0
+              elif ! printf '%s' "$body" | grep -q '"version"'; then
+                echo "::warning::$URL answers ok but reports no version, so check on the server that $SHA runs"
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo "::error::$URL never answered ok with $SHA in two minutes; last answer: ${body:-none}"
+          exit 1

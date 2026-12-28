@@ -24,7 +24,7 @@ echo "$IMAGE_TAG"
 ```
 
 If the php container is gone and `IMAGE_TAG` comes out empty, take the SHA of
-the last green run of **🚀 PDP | Deployment & Security** on GitHub.
+the last green run of **🚀 PDP | Deployment** on GitHub.
 
 ## 🔴 PDP is down: `/api/health` fails or answers 503
 
@@ -74,21 +74,16 @@ sign-in or on the PDP list. `/api/health` names what is missing:
   A full disk stops MySQL first: free space (`docker image prune -f`, old logs)
   before the restart. Never `docker system prune -a` or `docker volume prune`: the
   host is shared, and they reach the other projects' images and data too.
-- Errors right after a deploy that added a migration: the deploy does not run
-  migrations, so run them:
+- Errors about missing tables or columns: the deploy runs the migrations and stops when
+  one fails. To run them again by hand:
 
   ```bash
   $COMPOSE exec php php artisan migrate --force
   ```
 
-- A bad release: roll back to the previous build. GHCR keeps the last 10, tagged
-  with their commit SHA:
-
-  ```bash
-  export IMAGE_TAG=<previous good SHA>
-  $COMPOSE pull php nginx
-  $COMPOSE up -d php nginx
-  ```
+- A bad release: run **⏪ PDP | Rollback** on GitHub (Actions → Run workflow)
+  with the full SHA of the commit to bring back.
+  GHCR keeps the newest 20 builds, tagged with their commit SHA.
 
   The next push to `main` deploys again over this, so revert or fix the bad
   commit as well. A migration the bad release ran is not undone by this.
@@ -103,16 +98,17 @@ open on the platform until the route is green again.
 
 ### 🔎 Checks
 
-Open the failed run of **🚀 PDP | Deployment & Security** and find the red job.
+Open the failed run of **🚀 PDP | Deployment** and find the red job.
 
 - **🧪 App | PHPUnit**: a test or the asset build failed. Nothing was built or
   deployed; production keeps the previous version. Fix the test in a new commit.
-- **🐳 Images**: the Docker build failed. Nothing was deployed.
+- **🐳 Docker**: the Docker build failed. Nothing was deployed.
 - **🔍 Security | Trivy**: a vulnerability in an image. It does not stop the
   deploy; the finding is under the repository's Code scanning alerts.
-- **🚢 Prod | Deploy to server**: the SSH step failed. A failed `docker login`
-  usually means the `CR_PAT` secret has expired.
-- **🩺 Health | Wait for this version**: the new version did not come up
+- **🚢 Deploy | production**: the SSH step failed. A failed `docker login` is GHCR
+  refusing the job's own token: check the `permissions` of the job and GitHub's status
+  page. There is no stored token to renew.
+- **🩺 Health | The public address answers with this commit**: the new version did not come up
   healthy within two minutes. The last line of the step shows what
   `/api/health` answered:
   - an older `version` → the containers were not recreated; check

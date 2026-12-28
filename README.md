@@ -79,10 +79,12 @@ Visit:
 
 1. **🧪 App | PHPUnit** builds the assets and runs the suite (SQLite in memory). Pull requests run only this job, so a red test is seen before the merge.
 2. **🐳 Images** build `pdp-php` and `pdp-nginx`, tagged with the commit SHA and `latest`. Nothing is built when the tests fail.
-3. **🚢 Prod** connects over SSH, resets `/pdp/PDP` to `origin/main` and starts both images with `IMAGE_TAG` set to that SHA. The php container gets the same value as `APP_VERSION`.
+3. **🚢 Deploy** connects over SSH, resets `/pdp/PDP` to that commit, runs the migrations with the new image and starts both images with `IMAGE_TAG` set to the SHA. The php container gets the same value as `APP_VERSION`.
 4. **🩺 Health** waits up to two minutes until `https://pdp.leasoft.co/api/health` answers `"status":"ok"` with this commit as its `version`. Otherwise the deploy is red.
 
-The deploy does not run migrations. After a merge that adds one, run it by hand (see [docs/runbook.md](docs/runbook.md)).
+A push that changes only documentation deploys nothing. `.github/workflows/rollback.yaml` brings an older commit back by hand (see [docs/runbook.md](docs/runbook.md)).
+
+Required GitHub secrets: `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`, `SERVER_PORT`, and optionally `SERVER_FINGERPRINT` (the server's ECDSA host key, `SHA256:…`; empty leaves it unchecked). The server stores no GitHub or GHCR credentials: every run brings its own `GITHUB_TOKEN`, which dies with the job. For a pull by hand, `docker login ghcr.io` with your own `read:packages` token first and `docker logout ghcr.io` after.
 
 ## 🩺 Monitoring
 

@@ -1,36 +1,45 @@
-name: 🚀 PDP | Deployment & Security
+name: 🚀 PDP | Deployment
 
+# A push to main checks, builds and deploys production; a pull request runs the checks only
 on:
   push:
-    branches: [ main ]
-  # Pull requests run the tests only; nothing is built or deployed from them
+    branches: ["main"]
+
+    # A push that changes only documentation deploys nothing
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
-    branches: [ main ]
+    branches: ["main"]
   workflow_dispatch:
 
-# A newer push to a pull request cancels its older run; on main a deploy that has
-# started always finishes, and only the newest waiting one runs after it
+# No token rights unless a job asks for them
+permissions: {}
+
+# A newer push to a pull request cancels its older run; a deploy that has started always finishes
 concurrency:
   group: deployment-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Where the images live, shared by every job
 env:
-  REGISTRY: ghcr.io
+  IMAGES: ghcr.io/leasoft
 
 jobs:
   test:
     name: 🧪 App | PHPUnit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     permissions:
       contents: read
 
     steps:
-      - name: 📥 Repo | Checkout
-        uses: actions/checkout@v5
+      - name: 📥 Git | Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: 🐘 PHP | Set up 8.5 (as in the image)
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: "8.5"
           extensions: bcmath, exif, gd, mbstring, pdo_sqlite, zip
@@ -41,7 +50,7 @@ jobs:
         run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
       - name: 📦 Composer | Cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
@@ -54,7 +63,7 @@ jobs:
         run: composer install --no-interaction --no-progress --prefer-dist
 
       - name: 🟢 Node | Set up 20 (as in the image)
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm
@@ -86,215 +95,232 @@ jobs:
       - name: 🧪 PHPUnit | Run the suite
         run: vendor/bin/phpunit
 
+  # Tagged with the commit, which the deploy pins, and with latest
   build:
-    name: 🐳 Images | Build & push (${{ matrix.id }})
-    runs-on: ubuntu-latest
+    name: 🐳 Docker | Build and push the ${{ matrix.name }} image
     needs: test
     if: github.event_name != 'pull_request'
-
-    strategy:
-      matrix:
-        include:
-          - id: php
-            target: prod
-            image: leasoft/pdp-php
-            cache_scope: pdp-php
-          - id: nginx
-            target: nginx
-            image: leasoft/pdp-nginx
-            cache_scope: pdp-nginx
-
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-
-    steps:
-      - name: 📥 Repo | Checkout
-        uses: actions/checkout@v5
-
-      - name: ⚙️ Docker | Set up Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: 🔐 Registry | Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: 🧱 Image | Build & push (${{ matrix.id }}) (amd64)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./docker/Dockerfile
-          target: ${{ matrix.target }}
-          push: true
-          platforms: linux/amd64
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/${{ matrix.image }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ matrix.image }}:latest
-          labels: |
-            org.opencontainers.image.source=${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
-          cache-from: type=gha,scope=${{ matrix.cache_scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
-
-  trivy-scan:
-    name: 🔍 Security | Trivy scan & upload SARIF
-    runs-on: ubuntu-latest
-    needs: build
-
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
-          - id: php
-            image: leasoft/pdp-php
-          - id: nginx
-            image: leasoft/pdp-nginx
+          - name: php
+            package: pdp-php
+            target: prod
+          - name: nginx
+            package: pdp-nginx
+            target: nginx
+    steps:
+      - name: 📥 Git | Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
+      - name: 🧱 Docker | Set up Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: 🔑 GHCR | Sign in
+        uses: docker/login-action@v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: 🏷️ Docker | Label the image after the commit
+        id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ${{ env.IMAGES }}/${{ matrix.package }}
+          tags: |
+            type=raw,value=${{ github.sha }}
+            type=raw,value=latest
+
+      - name: 🐳 Docker | Build and push the ${{ matrix.name }} image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.package }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.package }}
+
+  # Report only: the findings land in Code scanning and never block a deploy
+  trivy-scan:
+    name: 🔍 Security | Trivy scan of the ${{ matrix.name }} image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: read
       actions: read
       security-events: write
-
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: php
+            package: pdp-php
+          - name: nginx
+            package: pdp-nginx
     steps:
-      - name: 🔐 Registry | Log in to GHCR (read)
-        uses: docker/login-action@v3
+      - name: 🔑 GHCR | Sign in
+        uses: docker/login-action@v4.7.0
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.token }}
 
-      - name: 🧪 Security | Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@0.35.0
+      - name: 🧪 Trivy | Scan for HIGH and CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ matrix.image }}:latest
+          image-ref: ${{ env.IMAGES }}/${{ matrix.package }}:${{ github.sha }}
           format: sarif
-          output: trivy-${{ matrix.id }}.sarif
+          output: trivy-${{ matrix.name }}.sarif
           ignore-unfixed: true
           severity: CRITICAL,HIGH
           limit-severities-for-sarif: true
 
-      - name: 📎 Security | Upload SARIF to GitHub Code Scanning
+      - name: 📤 Trivy | Upload the report to Code scanning
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: trivy-${{ matrix.id }}.sarif
+          sarif_file: trivy-${{ matrix.name }}.sarif
 
+  # The server fetches and pulls with this job's token, which dies with the job
   deploy:
-    name: 🚢 Prod | Deploy to server
-    runs-on: ubuntu-latest
+    name: 🚢 Deploy | production
     needs: build
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # GitHub records the deploy, and the DevOps platform marks it on the service
     environment:
       name: production
       url: https://pdp.leasoft.co
-
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
-      - name: 🔐 SSH | Deploy to PROD
-        uses: appleboy/ssh-action@v1.2.2
+      - name: 🔐 SSH | Deploy ${{ github.sha }}
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
         with:
           host: ${{ secrets.SERVER_HOST }}
+          port: ${{ secrets.SERVER_PORT }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT }}
+          # The server's host key; an empty secret leaves it unchecked
+          fingerprint: ${{ secrets.SERVER_FINGERPRINT }}
+          envs: IMAGE_TAG,REPOSITORY,GHCR_USER,GHCR_TOKEN
           script: |
             set -euo pipefail
 
-            echo "📂 Repo | Switch to project directory..."
-            cd /pdp/PDP
+            # This run's sign-in lives in its own directory and goes with it: nothing stays on the server
+            DOCKER_CONFIG="$(mktemp -d)"
+            export DOCKER_CONFIG
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
-            echo "🔄 Repo | Update from origin/main..."
-            git fetch origin main
-            git reset --hard origin/main
+            cd "/pdp/PDP"
 
-            echo "🔐 Registry | Log in to GHCR..."
-            echo "${{ secrets.CR_PAT }}" | docker login ${{ env.REGISTRY }} -u ${{ secrets.GHCR_USER }} --password-stdin
+            echo "🔄 Git | Check out $IMAGE_TAG..."
+            git -c credential.helper= \
+              -c credential.helper='!f() { echo username=x-access-token; echo "password=$GHCR_TOKEN"; }; f' \
+              fetch --quiet "https://github.com/$REPOSITORY.git" "+refs/heads/main:refs/remotes/origin/main"
+            git reset --quiet --hard "$IMAGE_TAG"
 
-            echo "🏷️ Image | Using tag from build..."
-            export IMAGE_TAG="${{ github.sha }}"
+            echo "🔑 GHCR | Sign in..."
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            echo "📥 Compose | Pull latest images..."
-            docker compose -f docker-compose.prod.yaml pull
+            COMPOSE="docker compose -f docker-compose.prod.yaml"
 
-            # The new code runs against its own schema: migrate with the new image before
-            # it takes traffic. A failed migration stops the deploy (set -e) instead of
-            # going live with missing tables (PDP 28: progress files gave 500)
+            echo "📥 Compose | Pull $IMAGE_TAG..."
+            $COMPOSE pull
+
+            # The new code runs against its own schema: migrate with the new image before it
+            # takes traffic. A failed migration stops the deploy (set -e) instead of going live
+            # with missing tables (PDP 28: progress files gave 500).
             echo "🗄️ Database | Run migrations..."
-            docker compose -f docker-compose.prod.yaml up -d mysql
+            $COMPOSE up -d mysql
             # A recreated or fresh MySQL needs a moment; ping answers 0 once it is up
-            for attempt in $(seq 1 30); do
-              if docker compose -f docker-compose.prod.yaml exec -T mysql mysqladmin ping -h 127.0.0.1 --silent > /dev/null 2>&1; then
+            for attempt in $(seq 30); do
+              if $COMPOSE exec -T mysql mysqladmin ping -h 127.0.0.1 --silent > /dev/null 2>&1; then
                 break
               fi
-              echo "⏳ Database | Waiting for MySQL (${attempt}/30)..."
+              echo "⏳ Database | Waiting for MySQL ($attempt/30)..."
               sleep 2
             done
-            docker compose -f docker-compose.prod.yaml run --rm --no-deps php php artisan migrate --force
+            $COMPOSE run --rm --no-deps php php artisan migrate --force
 
             echo "🚀 Compose | Restart services..."
-            docker compose -f docker-compose.prod.yaml up -d
+            $COMPOSE up -d
 
-            # Images are tagged per commit, so `prune` alone never removes them and they
-            # pile up on the shared host. GHCR keeps the last 10 for a rollback.
-            echo "🧹 Docker | Remove older PDP images..."
-            for repo in ghcr.io/leasoft/pdp-php ghcr.io/leasoft/pdp-nginx; do
-              docker images "$repo" --format '{{.Tag}}' \
+            # Images are tagged per commit, so `prune` alone never removes them and they pile up
+            # on the shared host. GHCR keeps the newest 20 for a rollback.
+            echo "🧹 Docker | Remove older images of this project..."
+            for image in pdp-php pdp-nginx; do
+              docker images "ghcr.io/leasoft/$image" --format '{{.Tag}}' \
                 | grep -vx -e "$IMAGE_TAG" \
-                | xargs -r -I{} docker rmi "$repo:{}" > /dev/null || true
+                | xargs -r -I{} docker rmi "ghcr.io/leasoft/$image:{}" > /dev/null || true
             done
             docker image prune -f
 
-            echo "✅ Prod | Deployment finished"
+            echo "✅ Deploy | PDP runs $IMAGE_TAG"
 
-      # Green only once the new php container answers with this commit and a live database
-      - name: 🩺 Health | Wait for this version on /api/health
+      # Through Cloudflare and the proxy, as visitors and the DevOps platform reach it
+      - name: 🩺 Health | The public address answers with this commit
         env:
-          HEALTH_URL: https://pdp.leasoft.co/api/health
+          URL: https://pdp.leasoft.co/api/health
+          SHA: ${{ github.sha }}
         run: |
-          for attempt in $(seq 1 24); do
-            body="$(curl -sS --max-time 10 "$HEALTH_URL" || true)"
-            if printf '%s' "$body" | grep -q '"status":"ok"' \
-              && printf '%s' "$body" | grep -q "\"version\":\"${GITHUB_SHA}\""; then
-              echo "🩺 $body" >> "$GITHUB_STEP_SUMMARY"
-              echo "✅ Prod | Healthy on ${GITHUB_SHA}"
+          for _ in $(seq 24); do
+            body="$(curl -sS -m 10 "$URL" 2>/dev/null || true)"
+            if printf '%s' "$body" | grep -q '"status":"ok"' && printf '%s' "$body" | grep -q "\"version\":\"$SHA\""; then
+              echo "🩺 $body" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            echo "⏳ Health | Attempt ${attempt}/24, not healthy on this commit yet"
             sleep 5
           done
-          echo "❌ Prod | /api/health did not report ${GITHUB_SHA} as healthy: ${body}"
+          echo "::error::$URL never answered ok with $SHA in two minutes; last answer: ${body:-none}"
           exit 1
 
+  # Keeps the newest 20 versions of each package, which is also how far a rollback reaches
   cleanup:
-    name: 🧹 Registry | Cleanup GHCR (keep last 10)
+    name: 🧹 GHCR | Clean up the ${{ matrix.package }} package
+    needs: deploy
     runs-on: ubuntu-latest
-    needs: build
-
-    env:
-      GH_TOKEN: ${{ github.token }}
-
+    timeout-minutes: 10
+    permissions:
+      packages: write
     strategy:
+      fail-fast: false
       matrix:
         package: [pdp-php, pdp-nginx]
-
     steps:
-      - name: 🔐 GH CLI | Auth
-        run: gh auth setup-git
-
-      - name: 🧹 Registry | Cleanup ${{ matrix.package }}
+      # --slurp: without it each page is sorted alone and keeps 20 versions of its own
+      - name: 🧹 GHCR | Delete versions beyond the newest 20
         env:
+          GH_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
           PACKAGE: ${{ matrix.package }}
         run: |
-          echo "🧩 Package: $PACKAGE"
-
-          gh api --paginate "/orgs/$OWNER/packages/container/$PACKAGE/versions?per_page=100" \
-          | jq -r 'sort_by(.created_at) | reverse | .[].id' \
-          | tail -n +11 \
-          | xargs -r -I{} gh api --method DELETE "/orgs/$OWNER/packages/container/$PACKAGE/versions/{}"
-
-          echo "✅ Cleanup finished for $PACKAGE"
+          set -euo pipefail
+          gh api --paginate --slurp "/orgs/$OWNER/packages/container/$PACKAGE/versions?per_page=100" \
+            | jq -r 'add | sort_by(.created_at) | reverse | .[20:] | .[].id' \
+            | xargs -r -I{} gh api --method DELETE "/orgs/$OWNER/packages/container/$PACKAGE/versions/{}"
