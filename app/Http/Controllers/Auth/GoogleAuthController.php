@@ -10,6 +10,7 @@ use App\Support\GoogleOAuth;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
 use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirectResponse;
@@ -101,6 +102,8 @@ class GoogleAuthController extends Controller
         Auth::login($user);
 
         $request->session()->regenerate();
+        // A session that ran out never cleared Back: the previous person's pages must not come back
+        Inertia::clearHistory();
 
         return redirect()->intended(route('dashboard', absolute: false));
     }

@@ -6,6 +6,7 @@ use App\Support\Impersonation;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -39,6 +40,8 @@ class GuardImpersonation
             Auth::guard('web')->logoutCurrentDevice();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
+            // Back must not show the borrowed account's pages (config/inertia.php)
+            Inertia::clearHistory();
 
             return $request->expectsJson()
                 ? response()->json(['message' => 'Your session has ended'], Response::HTTP_UNAUTHORIZED)
@@ -54,6 +57,7 @@ class GuardImpersonation
                 Auth::guard('web')->login($admin);
                 $request->session()->regenerate();
             }
+            Inertia::clearHistory();
             // A change meant for the other account must not land in the admin's own
             if (! $request->isMethodSafe()) {
                 $message = 'You are back in your own account; nothing was changed';

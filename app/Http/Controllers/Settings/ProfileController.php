@@ -65,6 +65,8 @@ class ProfileController extends Controller
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        // Back must not show the deleted account's pages (config/inertia.php)
+        Inertia::clearHistory();
 
         return redirect('/login');
     }

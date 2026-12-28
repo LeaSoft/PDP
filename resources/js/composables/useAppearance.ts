@@ -2,24 +2,36 @@ import { onMounted, ref } from 'vue';
 
 type Appearance = 'light' | 'dark' | 'system';
 
+// Elements with transition-colors (buttons, tabs, cards) would fade into the new
+// theme while the rest switches at once: transitions are off for the switch itself
+function withoutTransitions(change: () => void) {
+    const style = document.createElement('style');
+    style.textContent = '*,*::before,*::after{transition:none!important}';
+    document.head.appendChild(style);
+
+    change();
+
+    // Apply the new colours now, while transitions are off
+    void window.getComputedStyle(document.body).color;
+    requestAnimationFrame(() => requestAnimationFrame(() => style.remove()));
+}
+
 export function updateTheme(value: Appearance) {
     if (typeof window === 'undefined') {
         return;
     }
 
-    if (value === 'system') {
-        const mediaQueryList = window.matchMedia(
-            '(prefers-color-scheme: dark)',
-        );
-        const systemTheme = mediaQueryList.matches ? 'dark' : 'light';
+    const dark =
+        value === 'system'
+            ? window.matchMedia('(prefers-color-scheme: dark)').matches
+            : value === 'dark';
+    const root = document.documentElement;
 
-        document.documentElement.classList.toggle(
-            'dark',
-            systemTheme === 'dark',
-        );
-    } else {
-        document.documentElement.classList.toggle('dark', value === 'dark');
+    if (root.classList.contains('dark') === dark) {
+        return;
     }
+
+    withoutTransitions(() => root.classList.toggle('dark', dark));
 }
 
 const setCookie = (name: string, value: string, days = 365) => {

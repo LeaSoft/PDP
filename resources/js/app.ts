@@ -7,6 +7,10 @@ import { createApp, Fragment, h } from 'vue';
 import TourOffer from './components/tour/TourOffer.vue';
 import TourOverlay from './components/tour/TourOverlay.vue';
 import { initializeTheme } from './composables/useAppearance';
+import { installSessionGuard } from './lib/sessionGuard';
+
+// Before the first page asks the server for anything
+installSessionGuard();
 
 // Product name in the browser tab, e.g. "PDP List · PDP Tracker"
 const appName = 'PDP Tracker';

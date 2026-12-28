@@ -169,7 +169,9 @@ async function submit() {
                     </div>
                 </div>
             </div>
-            <div class="flex justify-end gap-2 border-t px-6 py-4">
+            <div
+                class="sticky bottom-0 z-10 flex justify-end gap-2 border-t bg-background px-6 py-4 sm:rounded-b-lg"
+            >
                 <button
                     type="button"
                     class="rounded-md border px-4 py-2 text-sm hover:bg-muted"

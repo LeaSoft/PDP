@@ -5,6 +5,7 @@ use App\Http\Middleware\EnsureDatabaseIsMigrated;
 use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\GuardImpersonation;
 use App\Http\Middleware\LogActivity;
+use App\Http\Middleware\NoStoreForSignedIn;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
@@ -40,6 +41,8 @@ return Application::configure(basePath: dirname(__DIR__))
             AddLinkHeadersForPreloadedAssets::class,
             EnsureDatabaseIsMigrated::class,
             LogActivity::class,
+            // Back after signing out must not show the stored page
+            NoStoreForSignedIn::class,
         ]);
 
         // Register route middleware aliases

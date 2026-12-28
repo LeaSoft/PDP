@@ -64,7 +64,7 @@ onBeforeUnmount(() => clearTimeout(timer));
             v-if="visible"
             role="dialog"
             aria-label="Product tour"
-            class="fixed right-5 bottom-5 z-40 flex w-[300px] flex-col gap-1.5 rounded-[14px] border bg-background px-4 py-3.5 shadow-xl"
+            class="fixed right-5 bottom-5 z-40 flex w-[min(300px,calc(100vw-2.5rem))] flex-col gap-1.5 rounded-[14px] border bg-background px-4 py-3.5 shadow-xl"
         >
             <div class="flex items-center gap-2 font-bold">
                 <Compass class="size-4 text-primary" />

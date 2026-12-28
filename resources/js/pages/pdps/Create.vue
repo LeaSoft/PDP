@@ -1073,7 +1073,7 @@ const inputCls =
                                 aria-label="The person in “PDP for” and the mentors will see the PDP. Both fields are required."
                                 >?<span
                                     role="tooltip"
-                                    class="pointer-events-none absolute top-full right-0 z-30 mt-2 hidden w-60 rounded-lg bg-neutral-900 px-2.5 py-2 text-left text-[12.5px] font-normal text-white shadow-lg group-hover:block group-focus:block dark:bg-neutral-50 dark:text-neutral-900"
+                                    class="pointer-events-none absolute top-full right-0 z-30 mt-2 hidden w-60 rounded-lg bg-neutral-900 px-2.5 py-2 text-left text-[12.5px] font-normal text-white shadow-lg group-hover:block group-focus:block dark:border dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                                     >The person in “PDP for” and the mentors
                                     will see the PDP. Both fields are
                                     required.</span
@@ -1099,7 +1099,7 @@ const inputCls =
                                 aria-label="Only you can see a draft. “PDP for” and mentors can be left empty for now."
                                 >?<span
                                     role="tooltip"
-                                    class="pointer-events-none absolute top-full right-0 z-30 mt-2 hidden w-60 rounded-lg bg-neutral-900 px-2.5 py-2 text-left text-[12.5px] font-normal text-white shadow-lg group-hover:block group-focus:block dark:bg-neutral-50 dark:text-neutral-900"
+                                    class="pointer-events-none absolute top-full right-0 z-30 mt-2 hidden w-60 rounded-lg bg-neutral-900 px-2.5 py-2 text-left text-[12.5px] font-normal text-white shadow-lg group-hover:block group-focus:block dark:border dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                                     >Only you can see a draft. “PDP for” and
                                     mentors can be left empty for now.</span
                                 ></span

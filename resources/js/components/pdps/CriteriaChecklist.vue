@@ -47,7 +47,7 @@ const items = computed(() => parseCriteriaItems(props.skill.criteria));
                 :aria-label="`${c.done ? 'Done — click to undo' : 'Mark as done'}: ${c.text}`"
                 :title="c.done ? 'Done — click to undo' : 'Mark as done'"
                 :disabled="!canEdit"
-                class="mt-px grid size-[19px] flex-none place-items-center rounded-[5px] border-2 transition-colors enabled:cursor-pointer"
+                class="relative mt-px grid size-[19px] flex-none place-items-center rounded-[5px] border-2 transition-colors after:absolute after:-inset-1 after:content-[''] enabled:cursor-pointer"
                 :class="
                     c.done
                         ? 'border-primary bg-primary text-white'

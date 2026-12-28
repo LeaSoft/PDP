@@ -22,7 +22,7 @@ const id = useId();
         <span
             :id="id"
             role="tooltip"
-            class="pointer-events-none absolute top-full z-30 mt-2 hidden w-60 rounded-lg bg-neutral-900 px-2.5 py-2 text-left text-[12.5px] font-normal text-white shadow-lg group-focus-within/help:block group-hover/help:block dark:bg-neutral-50 dark:text-neutral-900"
+            class="pointer-events-none absolute top-full z-30 mt-2 hidden w-60 rounded-lg bg-neutral-900 px-2.5 py-2 text-left text-[12.5px] font-normal text-white shadow-lg group-focus-within/help:block group-hover/help:block dark:border dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
             :class="align === 'left' ? 'left-0' : 'right-0'"
             >{{ text }}</span
         >
