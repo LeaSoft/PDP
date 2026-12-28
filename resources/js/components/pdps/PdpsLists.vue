@@ -591,8 +591,7 @@ function statusColor(status: string) {
                                                     ? p.user.name ||
                                                       p.user.email
                                                     : 'Deleted user'
-                                            }}</span
-                                        ><span
+                                            }}</span><span
                                             v-if="p.owner_level"
                                             class="text-xs text-muted-foreground"
                                         >

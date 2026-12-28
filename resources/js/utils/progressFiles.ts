@@ -101,8 +101,7 @@ async function errorText(res: Response): Promise<string> {
     try {
         const body = await res.json();
         const first = Object.values(body?.errors ?? {})[0] as
-            | string[]
-            | undefined;
+            string[] | undefined;
         return first?.[0] || body?.message || `Error ${res.status}`;
     } catch {
         return res.status === 413

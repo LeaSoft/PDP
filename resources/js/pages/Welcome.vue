@@ -790,7 +790,7 @@ onMounted(() => {
                     <!-- Animated gradient background -->
                     <div class="pointer-events-none absolute inset-0 -z-10">
                         <div
-                            class="animate-gradient-xy bg-[radial-gradient(ellipse_at_center,theme(colors.primary/20),transparent_70%)] absolute -inset-20 rounded-[50%] blur-3xl"
+                            class="animate-gradient-xy absolute -inset-20 rounded-[50%] bg-[radial-gradient(ellipse_at_center,theme(colors.primary/20),transparent_70%)] blur-3xl"
                         ></div>
                         <div data-parallax class="blob blob-1"></div>
                         <div data-parallax class="blob blob-2"></div>

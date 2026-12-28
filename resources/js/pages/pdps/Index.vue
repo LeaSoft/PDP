@@ -1236,8 +1236,7 @@ const page = usePage();
 const me = computed(
     () =>
         (page.props as any).auth?.user as
-            | { id: number; name: string; email: string }
-            | undefined,
+            { id: number; name: string; email: string } | undefined,
 );
 
 // "PDP for" in the PDP modal: you for your own / new PDPs, else the PDP's owner

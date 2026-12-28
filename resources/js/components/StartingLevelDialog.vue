@@ -153,8 +153,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDialogKeydown));
 
 onMounted(async () => {
     const auth = page.props.auth as
-        | { user: User | null; impersonator?: unknown }
-        | undefined;
+        { user: User | null; impersonator?: unknown } | undefined;
     const user = auth?.user;
     // The starting level is the person's own choice: not offered under "Login as"
     if (user && user.pro_level_key === null && !auth?.impersonator) {
