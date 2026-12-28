@@ -1,4 +1,5 @@
 /.phpunit.cache
+/backups/
 /bootstrap/ssr
 /node_modules
 /public/build
@@ -14,6 +15,8 @@
 .env
 .env.backup
 .env.production
+.env.smoke
+.env.staging
 .phpactor.json
 .phpunit.result.cache
 Homestead.json

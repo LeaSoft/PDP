@@ -1,6 +1,6 @@
-# 📘 Laravel + Vite — Docker Guide
+# 📘 PDP
 
-Run Laravel + Vite locally with **Docker** for both dev and production.
+Laravel 12 + Vue 3 (Inertia, Vite) in **Docker**: `make` lists every command.
 
 ---
 
@@ -8,68 +8,57 @@ Run Laravel + Vite locally with **Docker** for both dev and production.
 
 ### ▶ Start
 
-```bash
-cp .env.example .env
-```
+You need Docker with Docker Compose, and GNU Make.
 
 ```bash
-docker compose up -d # or: docker compose up -d --build
+make dev-up   # build, migrate and start; creates .env with a fresh APP_KEY on the first run
 ```
 
 Services:
 
-* `app` — Node + Vite dev server
-* `php` — PHP-FPM
-* `nginx` — [http://localhost:8080](http://localhost:8080)
-* `mysql` — port 3306
-* `phpmyadmin` — [http://localhost:8081](http://localhost:8081)
-
-First run: copies `.env`, installs deps, runs migrations, sets key, links storage.
+* `nginx`: the app on [http://localhost:8080](http://localhost:8080)
+* `php`: PHP-FPM
+* `vite`: the Vite dev server with hot reload, port 5173
+* `scheduler`: `php artisan schedule:work`
+* `mysql`: port 3306, on this machine only
+* `phpmyadmin`: [http://localhost:8081](http://localhost:8081)
+* `migrate`: applies the migrations before the others start, then exits
 
 ### 📝 Code Mount
 
-```yaml
-volumes:
-  - ./:/var/www/html
-```
-
-Edits are live — no rebuild needed.
+The repository is mounted at `/var/www/html`, so edits are live. `vendor` and `node_modules`
+come from the image: after a change to `composer.lock` or `package-lock.json`, run
+`make dev-up` again.
 
 ### 🔧 Common Commands
 
 ```bash
-docker compose exec php php artisan migrate
-docker compose exec php composer require <pkg>
-docker compose exec app npm i <pkg> -D
-docker compose down -v # stop + clear DB
+make artisan CMD="route:list"
+make migrate
+make dev-logs S=php
+make dev-shell                              # a shell with PHP, Composer and npm
+make exec CMD="composer require <pkg>"      # then make dev-up
+make check                                  # ESLint, Prettier, vue-tsc and PHPUnit, as in CI
+make dev-clean                              # stop + clear DB
 ```
+
+### Coming from the setup with `docker compose up`
+
+The development stack has a project name of its own, `pdp-development`, so it can never
+replace production containers. Stop the previous stack once with
+`docker compose -p pdp down`; its database stays in the `pdp_mysql_data` volume.
 
 ---
 
-## 🚀 Production (Local)
-
-Builds frontend once → serves via Nginx & PHP-FPM (no Vite server).
-
-### ▶ Start
+## 🚀 The production images, locally
 
 ```bash
-docker compose -f docker-compose.prod.yaml up -d --build
+make smoke   # build them, migrate, start and probe them in a project of their own, then remove it
 ```
 
-### ⚙ First Init
-
-```bash
-docker compose -f docker-compose.prod.yaml exec php sh -lc '[ -f .env ] || cp .env.example .env'
-docker compose -f docker-compose.prod.yaml exec php php artisan key:generate --force
-docker compose -f docker-compose.prod.yaml exec php php artisan migrate --force
-docker compose -f docker-compose.prod.yaml exec php php artisan storage:link || true
-docker compose -f docker-compose.prod.yaml exec php php artisan config:cache
-```
-
-Visit:
-
-* App → [http://localhost](http://localhost)
-* phpMyAdmin → [http://localhost:8081](http://localhost:8081)
+`docker/Dockerfile` builds both: `runtime` (PHP-FPM as a non-root user, also the scheduler and
+the migrations) and `nginx` (non-root, port 8080, with the built assets). `compose.yaml` is
+what every environment shares; `docker/<environment>.yaml` goes on top.
 
 ---
 
@@ -79,7 +68,7 @@ Visit:
 
 1. **🧪 App | PHPUnit** builds the assets and runs the suite (SQLite in memory). Pull requests run only this job, so a red test is seen before the merge.
 2. **🐳 Images** build `pdp-php` and `pdp-nginx`, tagged with the commit SHA and `latest`. Nothing is built when the tests fail.
-3. **🚢 Deploy** connects over SSH, resets `/pdp/PDP` to that commit, runs the migrations with the new image and starts both images with `IMAGE_TAG` set to the SHA. The php container gets the same value as `APP_VERSION`.
+3. **🚢 Deploy** connects over SSH, resets `/pdp/PDP` to that commit, runs the one-shot `migrate` service with the new image, then starts both images with `IMAGE_TAG` set to the SHA and waits until every container is healthy. The image carries the same value as `APP_VERSION`. A failed migration stops the deploy with the old version still serving.
 4. **🩺 Health** waits up to two minutes until `https://pdp.leasoft.co/api/health` answers `"status":"ok"` with this commit as its `version`. Otherwise the deploy is red.
 
 A push that changes only documentation deploys nothing. `.github/workflows/rollback.yaml` brings an older commit back by hand (see [docs/runbook.md](docs/runbook.md)).
@@ -94,7 +83,7 @@ Required GitHub secrets: `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`, `SERVER
 {"status":"ok","checks":{"database":"ok"},"version":"<commit SHA>","timestamp":"2026-11-18T09:00:00Z"}
 ```
 
-It answers `503` with `"status":"degraded"` and `"database":"error"` when MySQL does not respond. The reason goes to the Laravel log only. The route sits outside the `web` group, so the checks start no sessions and set no cookies. Laravel's own `/up` stays as it was.
+It answers `503` with `"status":"degraded"` and `"database":"error"` when MySQL does not respond. The reason goes to the container's log only. The route sits outside the `web` group, so the checks start no sessions and set no cookies. Laravel's own `/up` stays as it was.
 
 The DevOps platform (`devops.leasoft.co`) checks this route every minute. What to do when it raises an alert is in [docs/runbook.md](docs/runbook.md).
 

@@ -1,0 +1,84 @@
+# The images CI pushed, or built here by make smoke, behind the shared Traefik of the production
+# stack: make stage-deploy
+name: pdp-staging
+
+# Rotates the logs at 10 MB, keeping three files
+x-logging: &logging
+  logging:
+    options:
+      max-size: 10m
+      max-file: "3"
+
+# Long-running app containers: back after a crash or a reboot, no privileges, bounded resources
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  cpus: 1
+
+# The image of the deployed commit. Laravel reads its settings from the mounted env file, so they
+# show in no docker inspect
+x-php: &php
+  image: ghcr.io/leasoft/pdp-php:${IMAGE_TAG:-latest}
+  environment:
+    APP_ENV: production
+    APP_DEBUG: "false"
+
+    # The application log goes to the container's log, which Docker rotates
+    LOG_CHANNEL: stderr
+  volumes:
+    - storage:/var/www/html/storage
+    - type: bind
+      source: ${ENV_FILE:-.env.staging}
+      target: /var/www/html/.env
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  php:
+    <<: [*php, *hardened, *logging]
+    mem_limit: 768m
+
+  scheduler:
+    <<: [*php, *hardened, *logging]
+    mem_limit: 768m
+
+  migrate:
+    <<: [*php, *logging]
+
+  nginx:
+    <<: [*hardened, *logging]
+    image: ghcr.io/leasoft/pdp-nginx:${IMAGE_TAG:-latest}
+    pids_limit: 100
+    mem_limit: 128m
+    cpus: 0.5
+
+    # A read-only root; nginx keeps its temporary files in memory
+    read_only: true
+    tmpfs: [/tmp]
+
+    # Traefik reaches nginx on the web network, so nothing is published
+    networks: [app, web]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=pdp_web
+      - traefik.http.routers.pdp-staging.rule=Host(`${STAGING_DOMAIN:?}`)
+      - traefik.http.routers.pdp-staging.entrypoints=websecure
+      - traefik.http.routers.pdp-staging.tls.certresolver=letsencrypt
+      - traefik.http.services.pdp-staging.loadbalancer.server.port=8080
+
+  mysql:
+    restart: unless-stopped
+    <<: *logging
+
+# Uploads outlive the containers
+volumes:
+  storage:
+
+# The network of the shared Traefik
+networks:
+  web:
+    external: true
+    name: pdp_web

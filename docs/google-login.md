@@ -59,7 +59,7 @@ GOOGLE_CLIENT_SECRET=<client secret>
 GOOGLE_REDIRECT_URI=http://localhost:8080/auth/google/callback
 ```
 
-Then run `docker compose exec php php artisan migrate` and open
+Then run `make migrate` and open
 http://localhost:8080/login. The login page shows the corporate sign-in card
 even with empty credentials. Its button is disabled until all three `GOOGLE_*`
 values are set. After updating the running PHP configuration, the same button
@@ -84,14 +84,14 @@ account and OAuth checks on the running installation before deploying it.
    command clears the configured sessions table on the default database
    connection and resets remember-me tokens. If sessions live in another
    store, arrange to invalidate them there as well.
-4. Deploy the release. The deployment workflow does not template `.env` or run
-   migrations. Check migration status and apply outstanding migrations with
-   `docker compose -f docker-compose.prod.yaml exec php php artisan migrate --force`.
+4. Deploy the release. The deployment workflow does not template `.env`; it
+   applies the outstanding migrations before the new version starts.
 5. In a private window, open `/login`, sign in with Google and check the same
-   PDP. Then invalidate the old sessions once:
+   PDP. Then invalidate the old sessions once (`$COMPOSE` as in
+   the [runbook](runbook.md)):
 
    ```bash
-   docker compose -f docker-compose.prod.yaml exec php php artisan pdp:logout-everyone --force
+   $COMPOSE exec php php artisan pdp:logout-everyone --force
    ```
 
 6. Reopen a protected page in an old session and confirm it requires sign-in.

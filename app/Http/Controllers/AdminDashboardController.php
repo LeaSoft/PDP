@@ -55,7 +55,7 @@ class AdminDashboardController extends Controller
             ->distinct('c.user_id')
             ->count('c.user_id');
 
-        $threshold = (int) (env('ADMIN_OVERLOADED_THRESHOLD', 20));
+        $threshold = config('app.overloaded_threshold');
         // Important: when using groupBy() + count() Laravel wraps the query as a subselect "select * from (...) as temp"
         // which can trigger MySQL error "Duplicate column name 'id'" due to multiple joined id columns.
         // To avoid that, select only the grouping key and count rows in PHP.

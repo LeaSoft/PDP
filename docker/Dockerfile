@@ -1,118 +1,115 @@
-# ======================
-# Base PHP-FPM image
-# ======================
-FROM php:8.5-fpm AS base
+# syntax=docker/dockerfile:1.28.0
 
-WORKDIR /var/www/html
+# Composer, the extension installer and Node.js, copied into the PHP stages
+FROM composer:2.11.4 AS composer
+FROM mlocati/php-extension-installer:2.13.4 AS php-extension-installer
+FROM node:24.24.0-trixie-slim AS node
 
-# System packages, PHP extensions, user, FPM config, cleanup
-RUN set -eux \
- # Install system dependencies required for PHP and Laravel
+# PHP-FPM with the extensions Laravel and MySQL need. The app user keeps the UID that owns the
+# files in the production storage volume
+FROM php:8.5.14-fpm-trixie AS base
+
+COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+
+# Debian drops superseded package versions, so apt pins would break later builds
+# hadolint ignore=DL3008
+RUN install-php-extensions bcmath exif gd pcntl pdo_mysql zip \
  && apt-get update \
- && apt-get install -y --no-install-recommends \
-    git unzip curl ca-certificates \
-    libzip-dev libpng-dev libonig-dev libxml2-dev \
-    libpq-dev pkg-config gnupg bash \
- # Enable required PHP extensions
- && docker-php-ext-configure zip \
- && docker-php-ext-install -j"$(nproc)" \
-    pdo pdo_mysql zip bcmath exif pcntl gd \
- # Create non-root user "app"
- && groupadd -g 1000 app \
- && useradd -u 1000 -g 1000 -m -s /bin/bash app \
- # Configure PHP-FPM to run under "app"
- && sed -ri 's/^user = .*/user = app/; s/^group = .*/group = app/' /usr/local/etc/php-fpm.d/www.conf \
- && sed -ri 's@^;?listen.owner = .*@listen.owner = app@; s@^;?listen.group = .*@listen.group = app@; s@^;?listen.mode = .*@listen.mode = 0660@' /usr/local/etc/php-fpm.d/www.conf \
- # Remove APT leftovers
- && apt-get clean \
- && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+ && apt-get install -y --no-install-recommends unzip \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --gid 1000 app \
+ && useradd --uid 1000 --gid app --create-home app
 
-# Composer binary
-COPY --from=composer:latest /usr/bin/composer /usr/local/bin/composer
-
-# Upload limits for progress entry files (10 MB each)
-COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
-
-# ======================
-# Development image
-# ======================
-FROM base AS dev
-
-# Node.js for frontend tooling
-RUN set -eux \
- && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
- && apt-get update \
- && apt-get install -y --no-install-recommends nodejs \
- && apt-get clean \
- && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
-
-# Entrypoint for development mode
-COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
-USER 1000:1000
-
-ENTRYPOINT ["/entrypoint.sh"]
-CMD ["composer","run","dev"]
-
-# ======================
-# Assets build image
-# ======================
-FROM dev AS assets
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+COPY docker/php/app.ini /usr/local/etc/php/conf.d/zz-app.ini
 
 WORKDIR /var/www/html
-USER 1000:1000
 
-# Install PHP + Node dependencies
-COPY --chown=app:app composer.* package*.json ./
-RUN set -eux \
- && composer install --no-dev --prefer-dist --no-scripts --no-progress \
- && (npm ci --no-audit --no-fund || npm i)
+ENV COMPOSER_HOME=/tmp/composer
 
-# Copy code and build frontend
-COPY --chown=app:app . .
-RUN set -eux \
- && composer dump-autoload --optimize \
- && { php artisan package:discover --ansi || true; } \
- && npm run build
+# Node.js next to PHP, because Vite's Wayfinder plugin calls artisan
+FROM base AS toolchain
 
-# ======================
-# Production image
-# ======================
-FROM base AS prod
+COPY --from=node /usr/local/bin/node /usr/local/bin/
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 
-WORKDIR /var/www/html
-USER 1000:1000
+ENV NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false NPM_CONFIG_UPDATE_NOTIFIER=false
 
-# Copy application
-COPY --chown=app:app . .
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# Copy vendors from assets stage
-COPY --from=assets --chown=app:app /var/www/html/vendor /var/www/html/vendor
+# PHP-FPM, Vite and the tools for docker/development.yaml; the source is mounted
+FROM toolchain AS development
 
-# Laravel runtime setup
-RUN set -eux \
- && rm -f public/hot \
- && mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cache \
- && touch storage/logs/laravel.log \
- && chmod -R u+rwX,g+rwX storage bootstrap/cache \
- && composer dump-autoload --optimize \
- && { php artisan package:discover --ansi || true; }
+RUN chown app:app /var/www/html
 
-# Copy built assets
-COPY --from=assets --chown=app:app /var/www/html/public/build /var/www/html/public/build
+USER app
 
-# ======================
-# Nginx image
-# ======================
-FROM nginx:alpine AS nginx
+COPY --chown=app:app composer.json composer.lock package.json package-lock.json ./
 
-# Copy public assets
-COPY --from=prod /var/www/html/public /var/www/html/public
+RUN composer install --no-interaction --prefer-dist --no-scripts
 
-# Nginx config
+# Tools add their caches to node_modules as whichever host user the dev container runs as
+RUN --mount=type=cache,target=/home/app/.npm,uid=1000,gid=1000 npm ci \
+ && chmod 1777 node_modules
+
+EXPOSE 5173
+
+CMD ["php-fpm", "-F"]
+
+# Production dependencies, an optimised class map and the assets
+FROM toolchain AS build
+
+COPY composer.json composer.lock ./
+
+RUN --mount=type=cache,target=/tmp/composer/cache \
+    composer install --no-dev --no-interaction --prefer-dist --no-scripts --no-autoloader
+
+COPY package.json package-lock.json ./
+
+RUN --mount=type=cache,target=/root/.npm npm ci
+
+COPY . .
+
+RUN composer dump-autoload --no-dev --optimize --no-interaction \
+ && npm run build \
+ && rm -rf node_modules
+
+# PHP-FPM, the scheduler and the migrations in one non-root image; its caches are built at start
+FROM base AS runtime
+
+# The commit the image was built from; /api/health reports it
+ARG APP_VERSION=dev
+
+ENV APP_ENV=production APP_DEBUG=false APP_VERSION=${APP_VERSION}
+
+COPY docker/php/production.ini /usr/local/etc/php/conf.d/zz-production.ini
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/app-entrypoint
+COPY --from=build /var/www/html /var/www/html
+
+# The app can write its caches, logs and uploads, and never its own code
+RUN mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs \
+ && chown -R app:app bootstrap/cache storage
+
+USER app
+
+# Docker marks the container unhealthy when PHP-FPM stops accepting connections; the scheduler
+# has a check of its own in compose.yaml
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
+  CMD ["php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+
+ENTRYPOINT ["app-entrypoint"]
+
+CMD ["php-fpm", "-F"]
+
+# nginx as its own non-root user on port 8080, with the public folder and the assets baked in
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24 AS nginx
+
 COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /var/www/html/public /var/www/html/public
+
+EXPOSE 8080
 
 # Docker marks the container unhealthy when nginx stops answering; Traefik routes healthy ones only
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
-  CMD ["wget", "-q", "--spider", "http://127.0.0.1/nginx-health"]
+  CMD ["wget", "-q", "--spider", "http://127.0.0.1:8080/nginx-health"]

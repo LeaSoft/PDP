@@ -1,25 +1,15 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+# Refuses to start without a key, caches the settings of this container, then runs the command
+set -eu
 
-cd /var/www/html
-
-[ -f .env ] || cp .env.example .env
-
-mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cache
-touch storage/logs/laravel.log
-chmod -R u+rwX,g+rwX storage bootstrap/cache || true
-
-if [ ! -d vendor ]; then
-  composer install --no-interaction --prefer-dist
+# Without a key Laravel can read no session, cookie or encrypted value
+if [ -z "${APP_KEY:-}" ]; then
+    echo 'APP_KEY is not set.' >&2
+    exit 1
 fi
 
-if [ ! -d node_modules ]; then
-  npm install --include=optional --verbose \
-  && npm rebuild lightningcss --build-from-source --verbose
-fi
+php artisan config:cache --no-interaction
+php artisan route:cache --no-interaction
 
-php artisan key:generate --force || true
-php artisan migrate --force || true
-php artisan storage:link || true
-
-exec "$@"
+# Hands over to the image's own entrypoint, which runs the command
+exec docker-php-entrypoint "$@"

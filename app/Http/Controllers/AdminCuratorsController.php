@@ -23,7 +23,7 @@ class AdminCuratorsController extends Controller
     public function index(Request $request)
     {
         $overloaded = (int)$request->query('overloaded', 0) === 1;
-        $threshold = (int) (env('ADMIN_OVERLOADED_THRESHOLD', 20));
+        $threshold = config('app.overloaded_threshold');
 
         $page = max(1, (int)$request->query('page', 1));
         $perPage = min(100, max(10, (int)$request->query('per_page', 20)));

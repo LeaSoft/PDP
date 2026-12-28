@@ -65,13 +65,20 @@ jobs:
             echo "🔑 GHCR | Sign in..."
             printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            COMPOSE="docker compose -f docker-compose.prod.yaml"
+            # Releases from before compose.yaml keep the file names they were deployed with
+            if [ -f compose.yaml ]; then
+              [ -e .env.production ] || ln -s .env .env.production
+              COMPOSE="docker compose --env-file .env.production -f compose.yaml -f docker/production.yaml"
+            else
+              COMPOSE="docker compose -f docker-compose.prod.yaml"
+            fi
 
             echo "📥 Compose | Pull $IMAGE_TAG..."
             $COMPOSE pull php nginx
 
+            # --wait: the step fails unless every container of this commit turns healthy
             echo "🚀 Compose | Restart services..."
-            $COMPOSE up -d --no-deps php scheduler nginx
+            $COMPOSE up -d --wait --wait-timeout 300 --no-deps php scheduler nginx
 
             echo "✅ Rollback | PDP runs $IMAGE_TAG again"
 

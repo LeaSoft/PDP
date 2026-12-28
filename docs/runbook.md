@@ -9,15 +9,16 @@ what to do when the fix does not work.
 - **Owner:** the PDP maintainers; the DevOps team for the server
 
 The host is shared with other LeaSoft projects, and **the Traefik in this stack serves
-them too** (GPS joins its `pdp_web` network). `$COMPOSE down`, or anything that stops
+them too** (GPS, LeaMotion and web-cv join its `pdp_web` network). `$COMPOSE down`, or anything that stops
 `traefik`, takes those sites down with PDP; restart single services instead.
 
 On the server everything runs from the checkout the deploy resets to `main`,
-with the `.env` that lives there (it is not in Git, and a deploy leaves it alone):
+with the `.env` that lives there (it is not in Git, a deploy leaves it alone, and
+`.env.production` is a link to it):
 
 ```bash
 cd /pdp/PDP
-COMPOSE="docker compose -f docker-compose.prod.yaml"
+COMPOSE="docker compose --env-file .env.production -f compose.yaml -f docker/production.yaml"
 # The tag of the running deploy. Without it, `up` would switch php and nginx to `latest`
 export IMAGE_TAG="$(docker inspect -f '{{.Config.Image}}' "$($COMPOSE ps -q php)" | sed 's/.*://')"
 echo "$IMAGE_TAG"
@@ -53,10 +54,9 @@ sign-in or on the PDP list. `/api/health` names what is missing:
    $COMPOSE ps
    $COMPOSE logs --tail=100 php nginx
    $COMPOSE logs --tail=100 traefik
-   $COMPOSE exec php tail -n 100 storage/logs/laravel.log
    ```
 
-   The Laravel log has the reason behind `database: error`
+   Laravel logs to the `php` container, with the reason behind `database: error`
    (`Health check: the database did not answer`).
 
 3. MySQL and the disk:
@@ -78,7 +78,7 @@ sign-in or on the PDP list. `/api/health` names what is missing:
   one fails. To run them again by hand:
 
   ```bash
-  $COMPOSE exec php php artisan migrate --force
+  $COMPOSE run --rm migrate
   ```
 
 - A bad release: run **⏪ PDP | Rollback** on GitHub (Actions → Run workflow)
@@ -120,6 +120,15 @@ Open the failed run of **🚀 PDP | Deployment** and find the red job.
 
 Fix the cause and push to `main`, or re-run the failed jobs once the cause was
 outside the code (an expired token, a server that was briefly unreachable).
+
+## 🗄️ phpMyAdmin
+
+It listens on the server's own `127.0.0.1:8081`. Open an SSH tunnel, then
+<http://localhost:8081>, and sign in with a database user:
+
+```bash
+ssh -L 8081:127.0.0.1:8081 pdp@<server>
+```
 
 ## 💾 Backups
 

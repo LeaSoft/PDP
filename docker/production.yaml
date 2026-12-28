@@ -1,0 +1,147 @@
+# The images CI pushed, with the Traefik that serves every site on the server: make prod-deploy.
+# The project name stays "pdp": the volumes and pdp_web, the network the other projects join,
+# are named after it
+name: pdp
+
+# Rotates the logs at 10 MB, keeping three files
+x-logging: &logging
+  logging:
+    options:
+      max-size: 10m
+      max-file: "3"
+
+# Long-running app containers: back after a crash or a reboot, no privileges, bounded resources
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  cpus: 1
+
+# The image of the deployed commit. Laravel reads its settings from the mounted env file, so they
+# show in no docker inspect
+x-php: &php
+  image: ghcr.io/leasoft/pdp-php:${IMAGE_TAG:-latest}
+  environment:
+    APP_ENV: production
+    APP_DEBUG: "false"
+
+    # The application log goes to the container's log, which Docker rotates
+    LOG_CHANNEL: stderr
+  volumes:
+    - storage:/var/www/html/storage
+    - type: bind
+      source: ${ENV_FILE:-.env.production}
+      target: /var/www/html/.env
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  # TLS for PDP and for every project on the pdp_web network: GPS, LeaMotion and web-cv too
+  traefik:
+    <<: *logging
+    image: traefik:v3.8.3
+    restart: unless-stopped
+    command:
+      # Containers publish themselves with labels
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+
+      # Plain HTTP only redirects to HTTPS
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+
+      # Certificates from Let's Encrypt over HTTP
+      - --certificatesresolvers.letsencrypt.acme.email=admin@leasoft.org
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge=true
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+
+      # The health check asks the ping; the dashboard has no sign-in, so it stays off
+      - --ping=true
+      - --api.dashboard=false
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt:/letsencrypt
+    networks: [web]
+
+    # Locked down but for the ports below 1024
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, traefik, healthcheck, --ping]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  php:
+    <<: [*php, *hardened, *logging]
+    mem_limit: 768m
+
+  scheduler:
+    <<: [*php, *hardened, *logging]
+    mem_limit: 768m
+
+  migrate:
+    <<: [*php, *logging]
+
+  nginx:
+    <<: [*hardened, *logging]
+    image: ghcr.io/leasoft/pdp-nginx:${IMAGE_TAG:-latest}
+    pids_limit: 100
+    mem_limit: 128m
+    cpus: 0.5
+
+    # A read-only root; nginx keeps its temporary files in memory
+    read_only: true
+    tmpfs: [/tmp]
+
+    # Traefik reaches nginx on the web network, so nothing is published
+    networks: [app, web]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=pdp_web
+      - traefik.http.routers.pdp.rule=Host(`${MAIN_DOMAIN:?}`)
+      - traefik.http.routers.pdp.entrypoints=websecure
+      - traefik.http.routers.pdp.tls.certresolver=letsencrypt
+      - traefik.http.services.pdp.loadbalancer.server.port=8080
+
+  mysql:
+    restart: unless-stopped
+    <<: *logging
+
+  # A web client for the database, on loopback only: reach it through an SSH tunnel
+  phpmyadmin:
+    <<: *logging
+    image: phpmyadmin:5.2.3-apache
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PMA_HOST: mysql
+    ports:
+      - "127.0.0.1:${PHPMYADMIN_PORT:-8081}:80"
+    networks: [app]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    mem_limit: 256m
+
+# Uploads and the certificates outlive the containers
+volumes:
+  storage:
+  letsencrypt:
+
+# pdp_web, created here and joined by the other projects on the server
+networks:
+  web:

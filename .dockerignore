@@ -7,6 +7,8 @@ vendor
 # =========================================
 # Laravel generated/cache files
 # =========================================
+bootstrap/cache/*.php
+storage/*.key
 storage/logs/*
 storage/framework/cache/*
 storage/framework/sessions/*
@@ -30,10 +32,9 @@ public/build
 # Docker-related files not needed in image
 # =========================================
 .dockerignore
-docker-compose.yml
-docker-compose.prod.yml
-docker-compose.yaml
-docker-compose.prod.yaml
+compose.yaml
+docker/*.yaml
+Makefile
 
 # =========================================
 # Editor/IDE metadata
@@ -53,13 +54,17 @@ Thumbs.db
 # Git metadata
 # =========================================
 .git
+.github
 .gitignore
 .gitattributes
 
 # =========================================
-# Tests
+# Tests, docs and database dumps
 # =========================================
 tests
+docs
+backups
+**/*.md
 
 # =========================================
 # Local logs and temp files

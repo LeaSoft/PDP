@@ -62,10 +62,10 @@ jobs:
           COMPOSER_POLICY_ADVISORIES_BLOCK: "0"
         run: composer install --no-interaction --no-progress --prefer-dist
 
-      - name: 🟢 Node | Set up 20 (as in the image)
+      - name: 🟢 Node | Set up 24 (as in the image)
         uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
 
       - name: 📦 npm | Install
@@ -111,7 +111,7 @@ jobs:
         include:
           - name: php
             package: pdp-php
-            target: prod
+            target: runtime
           - name: nginx
             package: pdp-nginx
             target: nginx
@@ -146,6 +146,7 @@ jobs:
           context: .
           file: docker/Dockerfile
           target: ${{ matrix.target }}
+          build-args: APP_VERSION=${{ github.sha }}
           platforms: linux/amd64
           push: true
           provenance: false
@@ -248,28 +249,21 @@ jobs:
             echo "🔑 GHCR | Sign in..."
             printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
-            COMPOSE="docker compose -f docker-compose.prod.yaml"
+            # The server's settings; a checkout from before the env files were split has only .env
+            [ -e .env.production ] || ln -s .env .env.production
+            COMPOSE="docker compose --env-file .env.production -f compose.yaml -f docker/production.yaml"
 
             echo "📥 Compose | Pull $IMAGE_TAG..."
-            $COMPOSE pull
+            $COMPOSE pull php nginx
 
-            # The new code runs against its own schema: migrate with the new image before it
-            # takes traffic. A failed migration stops the deploy (set -e) instead of going live
-            # with missing tables (PDP 28: progress files gave 500).
+            # The new code runs against its own schema: migrate with the new image before it takes
+            # traffic. A failed migration stops the deploy here, with the old release still serving
             echo "🗄️ Database | Run migrations..."
-            $COMPOSE up -d mysql
-            # A recreated or fresh MySQL needs a moment; ping answers 0 once it is up
-            for attempt in $(seq 30); do
-              if $COMPOSE exec -T mysql mysqladmin ping -h 127.0.0.1 --silent > /dev/null 2>&1; then
-                break
-              fi
-              echo "⏳ Database | Waiting for MySQL ($attempt/30)..."
-              sleep 2
-            done
-            $COMPOSE run --rm --no-deps php php artisan migrate --force
+            $COMPOSE run --rm migrate
 
+            # --wait: the step fails unless every container of this commit turns healthy
             echo "🚀 Compose | Restart services..."
-            $COMPOSE up -d
+            $COMPOSE up -d --wait --wait-timeout 300
 
             # Images are tagged per commit, so `prune` alone never removes them and they pile up
             # on the shared host. GHCR keeps the newest 20 for a rollback.

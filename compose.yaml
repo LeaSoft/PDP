@@ -1,0 +1,85 @@
+# Shared by every environment; add one of docker/<environment>.yaml on top
+
+# One image runs PHP-FPM, the scheduler and the migrations
+x-php: &php
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: runtime
+
+  # A tiny init process forwards stop signals and reaps zombies
+  init: true
+  environment:
+    APP_KEY: ${APP_KEY:?}
+    DB_HOST: mysql
+    DB_PORT: "3306"
+
+  # Starts once MySQL accepts connections
+  depends_on:
+    mysql:
+      condition: service_healthy
+  networks: [app]
+
+services:
+  # PHP-FPM behind nginx
+  php:
+    <<: *php
+
+  # Runs the schedule of routes/console.php; healthy while the heartbeat it touches every
+  # minute is fresh
+  scheduler:
+    <<: *php
+    command: [php, artisan, schedule:work]
+    healthcheck:
+      test: [CMD, php, -r, "exit(is_file('/tmp/scheduler-heartbeat') && time() - filemtime('/tmp/scheduler-heartbeat') < 120 ? 0 : 1);"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 75s
+
+  # Applies pending migrations, then exits; run before every start
+  migrate:
+    <<: *php
+    command: [php, artisan, migrate, --force, --no-interaction]
+
+    # Only started on purpose: make migrate
+    profiles: [tools]
+    healthcheck:
+      disable: true
+
+  # nginx in front of PHP-FPM
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: nginx
+    depends_on: [php]
+    networks: [app]
+
+  # MySQL 8; the data lives in a named volume
+  mysql:
+    image: mysql:8.0.46
+    command: [--default-authentication-plugin=mysql_native_password]
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-laravel}
+      MYSQL_USER: ${DB_USERNAME:-laravel}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks: [app]
+
+    # Healthy once it accepts connections over the network
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysqladmin ping -h 127.0.0.1 -u root --silent']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+# The database files outlive the containers
+volumes:
+  mysql_data:
+
+networks:
+  app:

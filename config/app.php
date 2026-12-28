@@ -59,13 +59,25 @@ return [
     | Application Version
     |--------------------------------------------------------------------------
     |
-    | The deployed commit. docker-compose.prod.yaml sets APP_VERSION from the
-    | image tag on each deploy, and /api/health reports it, so the deploy job
-    | and the DevOps platform can tell which version is live.
+    | The deployed commit. CI bakes APP_VERSION into the image as a build
+    | argument, and /api/health reports it, so the deploy job and the DevOps
+    | platform can tell which version is live.
     |
     */
 
     'version' => env('APP_VERSION'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Overloaded Mentors
+    |--------------------------------------------------------------------------
+    |
+    | A mentor with more entries waiting for approval than this counts as
+    | overloaded on the admin pages.
+    |
+    */
+
+    'overloaded_threshold' => (int) env('ADMIN_OVERLOADED_THRESHOLD', 20),
 
     /*
     |--------------------------------------------------------------------------

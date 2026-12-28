@@ -6,6 +6,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
 
+// Touches the file the scheduler container's health check reads, every minute
+Schedule::call(fn () => touch('/tmp/scheduler-heartbeat'))
+    ->name('scheduler-heartbeat')
+    ->everyMinute();
+
 // The activity log keeps two months (ActivityLog::KEEP_MONTHS): older rows go every night
 Schedule::command('model:prune', ['--model' => [\App\Models\ActivityLog::class]])
     ->dailyAt('03:30')
